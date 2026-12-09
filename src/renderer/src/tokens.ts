@@ -13,8 +13,19 @@ export interface ModelUsage {
 export interface ProductUsage {
   id: string;
   name: string;
-  status: "ready" | "missing";
+  status: "ready" | "missing" | "error";
   models: ModelUsage[];
+}
+
+export interface UsageReport {
+  rangeStart: string;
+  rangeEnd: string;
+  products: Array<{
+    id: string;
+    name: string;
+    status: ProductUsage["status"];
+    days: Record<string, ModelUsage[]>;
+  }>;
 }
 
 export function addCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
@@ -24,6 +35,21 @@ export function addCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
     cacheWrite: left.cacheWrite + right.cacheWrite,
     output: left.output + right.output
   };
+}
+
+export function sumModels(lists: ModelUsage[][]): ModelUsage[] {
+  const totals = new Map<string, TokenCounts>();
+  for (const list of lists) {
+    for (const model of list) {
+      totals.set(model.id, addCounts(totals.get(model.id) ?? {
+        freshInput: 0,
+        cacheRead: 0,
+        cacheWrite: 0,
+        output: 0
+      }, model.counts));
+    }
+  }
+  return [...totals.entries()].map(([id, counts]) => ({ id, counts }));
 }
 
 export function productCounts(product: ProductUsage): TokenCounts {
