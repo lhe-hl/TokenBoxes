@@ -1,70 +1,108 @@
-import { sampleProducts } from "./sample";
 import {
+  addCounts,
   formatHitRate,
   formatTokens,
   hitRate,
   productCounts,
+  sumModels,
   totalTokens,
   type ModelUsage,
   type ProductUsage,
-  type TokenCounts
+  type TokenCounts,
+  type UsageReport
 } from "./tokens";
 
 const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
-const openProductIds = new Set<string>();
+const openIds = new Set<string>();
+let report: UsageReport | null = null;
+let selectedDay = defaultDay();
 
 const card = document.createElement("section");
 card.className = "card";
-card.append(renderHeader(), renderNote(), renderProducts());
 app.append(card);
+renderLoading();
+loadReport();
+
+async function loadReport(): Promise<void> {
+  try {
+    const response = await fetch("/api/week");
+    if (!response.ok) throw new Error(String(response.status));
+    report = await response.json() as UsageReport;
+    render();
+  } catch {
+    card.replaceChildren(renderHeader(), message("用量读取失败"));
+  }
+}
+
+function render(): void {
+  if (!report) return;
+  card.replaceChildren(renderHeader(), renderSection("week", weekProducts()), renderSection("day", dayProducts()));
+}
+
+function renderLoading(): void {
+  card.replaceChildren(renderHeader(), message("正在读取本机记录"));
+}
 
 function renderHeader(): HTMLElement {
   const header = document.createElement("header");
   header.className = "header";
-
   const title = document.createElement("h1");
   title.textContent = "TokenBoxes";
-
-  const day = document.createElement("p");
-  day.className = "day";
-  day.textContent = "今天";
-
+  const select = document.createElement("select");
+  select.className = "day-select";
+  select.setAttribute("aria-label", "选择日期");
+  for (const day of rangeDays()) {
+    const option = document.createElement("option");
+    option.value = day;
+    option.textContent = labelDay(day);
+    option.selected = day === selectedDay;
+    select.append(option);
+  }
+  select.addEventListener("change", () => {
+    selectedDay = select.value;
+    render();
+  });
   const close = document.createElement("button");
   close.className = "close";
   close.type = "button";
   close.textContent = "×";
   close.setAttribute("aria-label", "关闭");
-  close.addEventListener("click", () => window.widget.close());
-
-  header.append(title, day, close);
+  close.addEventListener("click", () => window.widget?.close());
+  header.append(title, select, close);
   return header;
 }
 
-function renderNote(): HTMLElement {
-  const note = document.createElement("p");
-  note.className = "sample-note";
-  note.textContent = "样例数据";
-  return note;
-}
-
-function renderProducts(): HTMLElement {
+function renderSection(key: string, products: ProductUsage[]): HTMLElement {
+  const section = document.createElement("section");
+  const heading = document.createElement("h2");
+  heading.textContent = key === "day" ? `${labelDay(selectedDay)} 当天消耗` : "总消耗";
+  section.append(heading, renderGrand(products));
   const list = document.createElement("ul");
   list.className = "products";
-  for (const product of sampleProducts) list.append(renderProduct(product));
-  return list;
+  for (const product of products) list.append(renderProduct(key, product));
+  section.append(list);
+  return section;
 }
 
-function renderProduct(product: ProductUsage): HTMLElement {
+function renderGrand(products: ProductUsage[]): HTMLElement {
+  const ready = products.filter((product) => product.status === "ready");
+  const counts = ready.map(productCounts).reduce(addCounts, { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
+  const row = document.createElement("p");
+  row.className = "grand";
+  row.textContent = `${formatTokens(totalTokens(counts))} token，命中 ${formatHitRate(hitRate(counts))}`;
+  return row;
+}
+
+function renderProduct(section: string, product: ProductUsage): HTMLElement {
   const item = document.createElement("li");
   item.className = "product";
-
   const counts = product.status === "ready" ? productCounts(product) : null;
   const expandable = product.status === "ready" && product.models.length > 0;
-  const open = expandable && openProductIds.has(product.id);
+  const openKey = `${section}:${product.id}`;
+  const open = expandable && openIds.has(openKey);
   if (open) item.classList.add("is-open");
-
   const row = document.createElement("button");
   row.className = "product-row";
   row.type = "button";
@@ -72,19 +110,17 @@ function renderProduct(product: ProductUsage): HTMLElement {
   if (expandable) {
     row.setAttribute("aria-expanded", String(open));
     row.addEventListener("click", () => {
-      if (openProductIds.has(product.id)) openProductIds.delete(product.id);
-      else openProductIds.add(product.id);
-      replaceProducts();
+      if (openIds.has(openKey)) openIds.delete(openKey);
+      else openIds.add(openKey);
+      render();
     });
   }
-
   row.append(
     labeled("name", product.name),
     counts ? labeled("tokens", `${formatTokens(totalTokens(counts))} token`) : labeled("tokens", ""),
-    counts ? labeled("hit", `命中 ${formatHitRate(hitRate(counts))}`) : labeled("missing", "未检测到")
+    counts ? labeled("hit", `命中 ${formatHitRate(hitRate(counts))}`) : labeled("missing", product.status === "error" ? "读取失败" : "未检测到")
   );
   item.append(row);
-
   if (open && counts) {
     item.append(renderColumns(counts));
     const models = document.createElement("div");
@@ -92,7 +128,6 @@ function renderProduct(product: ProductUsage): HTMLElement {
     for (const model of product.models) models.append(renderModel(model));
     item.append(models);
   }
-
   return item;
 }
 
@@ -127,6 +162,51 @@ function renderColumns(counts: TokenCounts): HTMLElement {
   return columns;
 }
 
+function weekProducts(): ProductUsage[] {
+  return (report?.products ?? []).map((product) => ({
+    id: product.id,
+    name: product.name,
+    status: product.status,
+    models: sumModels(rangeDays().map((day) => product.days[day] ?? []))
+  }));
+}
+
+function dayProducts(): ProductUsage[] {
+  return (report?.products ?? []).map((product) => ({
+    id: product.id,
+    name: product.name,
+    status: product.status,
+    models: product.days[selectedDay] ?? []
+  }));
+}
+
+function rangeDays(): string[] {
+  if (!report) return [];
+  const days: string[] = [];
+  const cursor = new Date(`${report.rangeStart}T00:00:00`);
+  const end = new Date(`${report.rangeEnd}T00:00:00`);
+  while (cursor <= end) {
+    days.push(localDay(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
+}
+
+function defaultDay(): string {
+  return localDay(new Date());
+}
+
+function localDay(date: Date): string {
+  const month = String(date.getMonth() + 1).padStart(2, "0");
+  const day = String(date.getDate()).padStart(2, "0");
+  return `${date.getFullYear()}-${month}-${day}`;
+}
+
+function labelDay(day: string): string {
+  const [, month, date] = day.split("-");
+  return `${Number(month)}/${Number(date)}`;
+}
+
 function labeled(className: string, text: string): HTMLElement {
   const node = document.createElement("span");
   node.className = className;
@@ -134,7 +214,9 @@ function labeled(className: string, text: string): HTMLElement {
   return node;
 }
 
-function replaceProducts(): void {
-  const current = card.querySelector(".products");
-  current?.replaceWith(renderProducts());
+function message(text: string): HTMLElement {
+  const note = document.createElement("p");
+  note.className = "sample-note";
+  note.textContent = text;
+  return note;
 }

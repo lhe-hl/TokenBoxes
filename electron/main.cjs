@@ -8,7 +8,7 @@ app.setAppUserModelId("local.tokenboxes.widget");
 function createWindow() {
   const window = new BrowserWindow({
     width: 380,
-    height: 560,
+    height: 680,
     minWidth: 320,
     minHeight: 420,
     show: false,
