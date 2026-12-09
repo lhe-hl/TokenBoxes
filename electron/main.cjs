@@ -7,15 +7,15 @@ app.setAppUserModelId("local.tokenboxes.widget");
 
 function createWindow() {
   const window = new BrowserWindow({
-    width: 380,
-    height: 680,
-    minWidth: 320,
-    minHeight: 420,
+    width: 980,
+    height: 720,
+    minWidth: 760,
+    minHeight: 560,
     show: false,
     frame: false,
-    transparent: true,
-    backgroundColor: "#00000000",
-    alwaysOnTop: true,
+    transparent: false,
+    backgroundColor: "#eef1f6",
+    alwaysOnTop: false,
     hasShadow: false,
     resizable: true,
     title: "TokenBoxes",
@@ -27,14 +27,16 @@ function createWindow() {
     }
   });
 
-  window.setAlwaysOnTop(true, "floating");
   window.once("ready-to-show", () => window.show());
   window.loadURL(DEV_URL);
 }
 
 app.whenReady().then(() => {
-  ipcMain.on("widget:close", () => {
-    for (const window of BrowserWindow.getAllWindows()) window.close();
+  ipcMain.on("widget:minimize", (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.minimize();
+  });
+  ipcMain.on("widget:close", (event) => {
+    BrowserWindow.fromWebContents(event.sender)?.close();
   });
   createWindow();
 

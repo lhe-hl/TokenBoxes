@@ -3,6 +3,7 @@ export interface TokenCounts {
   cacheRead: number;
   cacheWrite: number;
   output: number;
+  requests?: number;
 }
 
 export interface ModelUsage {
@@ -33,7 +34,8 @@ export function addCounts(left: TokenCounts, right: TokenCounts): TokenCounts {
     freshInput: left.freshInput + right.freshInput,
     cacheRead: left.cacheRead + right.cacheRead,
     cacheWrite: left.cacheWrite + right.cacheWrite,
-    output: left.output + right.output
+    output: left.output + right.output,
+    requests: (left.requests ?? 0) + (right.requests ?? 0)
   };
 }
 
@@ -41,12 +43,7 @@ export function sumModels(lists: ModelUsage[][]): ModelUsage[] {
   const totals = new Map<string, TokenCounts>();
   for (const list of lists) {
     for (const model of list) {
-      totals.set(model.id, addCounts(totals.get(model.id) ?? {
-        freshInput: 0,
-        cacheRead: 0,
-        cacheWrite: 0,
-        output: 0
-      }, model.counts));
+      totals.set(model.id, addCounts(totals.get(model.id) ?? emptyCounts(), model.counts));
     }
   }
   return [...totals.entries()].map(([id, counts]) => ({ id, counts }));
@@ -55,12 +52,7 @@ export function sumModels(lists: ModelUsage[][]): ModelUsage[] {
 export function productCounts(product: ProductUsage): TokenCounts {
   return product.models
     .map((model) => model.counts)
-    .reduce(addCounts, {
-      freshInput: 0,
-      cacheRead: 0,
-      cacheWrite: 0,
-      output: 0
-    });
+    .reduce(addCounts, emptyCounts());
 }
 
 export function totalTokens(counts: TokenCounts): number {
@@ -82,6 +74,20 @@ export function formatTokens(value: number): string {
 export function formatHitRate(rate: number | null): string {
   if (rate === null) return "—";
   return `${Math.round(rate * 100)}%`;
+}
+
+export function emptyCounts(): TokenCounts {
+  return { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, requests: 0 };
+}
+
+export function formatExact(value: number): string {
+  return new Intl.NumberFormat("zh-CN").format(value);
+}
+
+export function formatWan(value: number): string {
+  if (value < 10_000) return formatExact(value);
+  if (value < 100_000_000) return `${(value / 10_000).toFixed(2)} 万`;
+  return `${(value / 100_000_000).toFixed(2)} 亿`;
 }
 
 function trim(value: number): string {

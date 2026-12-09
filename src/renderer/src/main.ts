@@ -1,34 +1,110 @@
+import antigravityIconUrl from "./assets/icons/antigravity.svg";
+import zcodeIconUrl from "./assets/icons/zcode.png";
 import {
-  addCounts,
+  formatExact,
   formatHitRate,
-  formatTokens,
+  formatWan,
   hitRate,
   productCounts,
   sumModels,
   totalTokens,
   type ModelUsage,
-  type ProductUsage,
   type TokenCounts,
   type UsageReport
 } from "./tokens";
 
+const REFRESH_OPTIONS = [
+  { seconds: 5, label: "每 5 秒", short: "5s" },
+  { seconds: 10, label: "每 10 秒", short: "10s" },
+  { seconds: 30, label: "每 30 秒", short: "30s" },
+  { seconds: 60, label: "每 60 秒", short: "60s" }
+] as const;
+
+const DATE_PRESETS = [
+  { id: "today", label: "今天", days: 1 },
+  { id: "7d", label: "近 7 天", days: 7 },
+  { id: "14d", label: "近 14 天", days: 14 },
+  { id: "30d", label: "近 30 天", days: 30 }
+] as const;
+
+type PresetId = (typeof DATE_PRESETS)[number]["id"];
+type DatePreset = PresetId | "custom";
+type OpenPopover = "model" | "refresh" | "date" | null;
+
+interface DateFilter {
+  preset: DatePreset;
+  start: string;
+  end: string;
+  followNow: boolean;
+}
+
+const ICON_SOURCE_ALL =
+  `<svg class="source-icon source-icon-stroke" viewBox="0 0 24 24" aria-hidden="true"><rect x="3.5" y="3.5" width="7" height="7" rx="1.75"/><rect x="13.5" y="3.5" width="7" height="7" rx="1.75"/><rect x="3.5" y="13.5" width="7" height="7" rx="1.75"/><rect x="13.5" y="13.5" width="7" height="7" rx="1.75"/></svg>`;
+const ICON_SOURCE_CLAUDE =
+  `<svg class="source-icon" viewBox="0 0 24 24" aria-hidden="true"><path d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z" fill="#D97757" fill-rule="nonzero"/></svg>`;
+const ICON_SOURCE_CODEX =
+  `<svg class="source-icon" fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z"/></svg>`;
+
+const SOURCES = [
+  { id: "all", label: "全部", iconHtml: ICON_SOURCE_ALL },
+  { id: "claude", label: "Claude", iconHtml: ICON_SOURCE_CLAUDE },
+  { id: "codex", label: "Codex", iconHtml: ICON_SOURCE_CODEX },
+  {
+    id: "antigravity",
+    label: "Antigravity",
+    iconHtml: `<img class="source-icon" src="${antigravityIconUrl}" alt="" draggable="false" />`
+  },
+  {
+    id: "zcode",
+    label: "Zcode",
+    iconHtml: `<img class="source-icon source-icon-zcode" src="${zcodeIconUrl}" alt="" draggable="false" />`
+  }
+] as const;
+
+const ICON_CHEVRON =
+  `<svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6"/></svg>`;
+const ICON_CHECK =
+  `<svg class="icon-check" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5 9.5 17 19 7.5"/></svg>`;
+const ICON_MODEL =
+  `<svg class="icon-leading" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3 4 7.5 12 12l8-4.5L12 3Z"/><path d="m4 12 8 4.5 8-4.5"/><path d="m4 16.5 8 4.5 8-4.5"/></svg>`;
+const ICON_REFRESH =
+  `<svg class="icon-leading icon-refresh" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 0 1-13.7 5.6"/><path d="M4 12a8 8 0 0 1 13.7-5.6"/><path d="M16 6h4V2"/><path d="M8 18H4v4"/></svg>`;
+const ICON_CALENDAR =
+  `<svg class="icon-leading" viewBox="0 0 24 24" aria-hidden="true"><rect x="4" y="5" width="16" height="15" rx="2"/><path d="M8 3v4M16 3v4M4 10h16"/></svg>`;
+const ICON_PREV =
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>`;
+const ICON_NEXT =
+  `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+
 const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
-const REFRESH_SECONDS = [5, 10, 30, 60];
-
-const openIds = new Set<string>();
 let report: UsageReport | null = null;
-let selectedDay = defaultDay();
-let refreshSeconds = 30;
+let sourceId = "all";
+let modelId = "all";
+let refreshSeconds: number | null = 30;
 let refreshTimer = 0;
+let openPopover: OpenPopover = null;
 let loading = false;
 let refreshQueued = false;
+let manualSpinUntil = 0;
+let spinClearTimer = 0;
+let appliedFilter = todayFilter();
+let draftFilter = { ...appliedFilter };
+let calendarMonth = monthStart(new Date());
+let selectingRangeEnd = false;
 
 const card = document.createElement("section");
 card.className = "card";
+const headerSlot = document.createElement("div");
+headerSlot.className = "header-slot";
+const boardSlot = document.createElement("div");
+boardSlot.className = "board-slot";
+card.append(headerSlot, boardSlot);
 app.append(card);
-renderLoading();
+
+renderHeaderSection();
+boardSlot.replaceChildren(message("正在读取本机记录"));
 void loadReport();
 scheduleRefresh();
 
@@ -38,15 +114,23 @@ async function loadReport(): Promise<void> {
     return;
   }
   loading = true;
+  syncRefreshSpinState();
   try {
     const response = await fetch("/api/week");
     if (!response.ok) throw new Error(String(response.status));
-    report = await response.json() as UsageReport;
-    render();
+    report = (await response.json()) as UsageReport;
+    const choices = availableModels();
+    const modelReset = modelId !== "all" && !choices.some((model) => model.id === modelId);
+    if (modelReset) modelId = "all";
+    renderBoardSection();
+    if (openPopover === null || modelReset) {
+      renderHeaderSection();
+    }
   } catch {
-    if (!report) card.replaceChildren(renderHeader(), message("用量读取失败"));
+    if (!report) boardSlot.replaceChildren(message("用量读取失败"));
   } finally {
     loading = false;
+    syncRefreshSpinState();
     if (refreshQueued) {
       refreshQueued = false;
       void loadReport();
@@ -56,180 +140,809 @@ async function loadReport(): Promise<void> {
 
 function scheduleRefresh(): void {
   window.clearInterval(refreshTimer);
-  refreshTimer = window.setInterval(() => {
-    void loadReport();
-  }, refreshSeconds * 1000);
+  if (refreshSeconds === null) return;
+  refreshTimer = window.setInterval(() => void loadReport(), refreshSeconds * 1000);
 }
 
 function refreshNow(): void {
+  manualSpinUntil = Date.now() + 480;
+  window.clearTimeout(spinClearTimer);
+  spinClearTimer = window.setTimeout(() => syncRefreshSpinState(), 500);
+  syncRefreshSpinState();
   void loadReport();
   scheduleRefresh();
 }
 
-function render(): void {
-  if (!report) return;
-  card.replaceChildren(renderHeader(), renderSection("week", weekProducts()), renderSection("day", dayProducts()));
+function syncRefreshSpinState(): void {
+  const icon = headerSlot.querySelector(".icon-refresh");
+  if (!icon) return;
+  const spinning = loading || Date.now() < manualSpinUntil;
+  icon.classList.toggle("is-spinning", spinning);
 }
 
-function renderLoading(): void {
-  card.replaceChildren(renderHeader(), message("正在读取本机记录"));
+function renderAll(): void {
+  if (report) {
+    const choices = availableModels();
+    if (modelId !== "all" && !choices.some((model) => model.id === modelId)) modelId = "all";
+  }
+  renderHeaderSection();
+  if (report) renderBoardSection();
+}
+
+function closePopover(): void {
+  if (openPopover === null) return;
+  openPopover = null;
+  selectingRangeEnd = false;
+  renderHeaderSection();
+}
+
+function renderHeaderSection(): void {
+  card.classList.toggle("has-open-popover", openPopover !== null);
+  const nodes: HTMLElement[] = [];
+  if (openPopover !== null) {
+    const backdrop = document.createElement("div");
+    backdrop.className = "popover-backdrop";
+    backdrop.setAttribute("aria-hidden", "true");
+    backdrop.addEventListener("pointerdown", (event) => {
+      event.preventDefault();
+      event.stopPropagation();
+      closePopover();
+    });
+    nodes.push(backdrop);
+  }
+  nodes.push(renderHeader());
+  headerSlot.replaceChildren(...nodes);
+  syncRefreshSpinState();
+}
+
+function renderBoardSection(): void {
+  if (!report) return;
+  boardSlot.replaceChildren(renderBoard(shownCounts(), totalCounts()));
 }
 
 function renderHeader(): HTMLElement {
   const header = document.createElement("header");
   header.className = "header";
+
+  const heading = document.createElement("div");
+  heading.className = "heading";
   const title = document.createElement("h1");
-  title.textContent = "TokenBoxes";
-  const refreshSelect = document.createElement("select");
-  refreshSelect.className = "day-select";
-  refreshSelect.setAttribute("aria-label", "刷新间隔");
-  for (const seconds of REFRESH_SECONDS) {
-    const option = document.createElement("option");
-    option.value = String(seconds);
-    option.textContent = `${seconds}s`;
-    option.selected = seconds === refreshSeconds;
-    refreshSelect.append(option);
-  }
-  refreshSelect.addEventListener("change", () => {
-    refreshSeconds = Number(refreshSelect.value);
-    scheduleRefresh();
-  });
-  const refresh = document.createElement("button");
-  refresh.className = "refresh";
-  refresh.type = "button";
-  refresh.textContent = "刷新";
-  refresh.addEventListener("click", refreshNow);
-  const actions = document.createElement("div");
-  actions.className = "header-actions";
-  actions.append(refreshSelect, refresh);
-  const select = document.createElement("select");
-  select.className = "day-select";
-  select.setAttribute("aria-label", "选择日期");
-  for (const day of rangeDays()) {
-    const option = document.createElement("option");
-    option.value = day;
-    option.textContent = labelDay(day);
-    option.selected = day === selectedDay;
-    select.append(option);
-  }
-  select.addEventListener("change", () => {
-    selectedDay = select.value;
-    render();
-  });
+  title.textContent = "使用统计";
+  const subtitle = document.createElement("p");
+  subtitle.textContent = "查看各来源和模型的 token 用量";
+  heading.append(title, subtitle);
+
+  const windowControls = document.createElement("div");
+  windowControls.className = "window-controls";
+  const minimize = document.createElement("button");
+  minimize.className = "window-button";
+  minimize.type = "button";
+  minimize.textContent = "—";
+  minimize.setAttribute("aria-label", "最小化");
+  minimize.addEventListener("click", () => window.widget?.minimize());
   const close = document.createElement("button");
-  close.className = "close";
+  close.className = "window-button window-button-close";
   close.type = "button";
   close.textContent = "×";
   close.setAttribute("aria-label", "关闭");
   close.addEventListener("click", () => window.widget?.close());
-  header.append(title, actions, select, close);
+  windowControls.append(minimize, close);
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "title-row";
+  titleRow.append(heading, windowControls);
+
+  const sources = document.createElement("div");
+  sources.className = "sources";
+  sources.setAttribute("role", "tablist");
+  sources.setAttribute("aria-label", "来源筛选");
+  for (const source of SOURCES) {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.setAttribute("role", "tab");
+    button.setAttribute("aria-selected", String(source.id === sourceId));
+    button.setAttribute("aria-label", source.label);
+    button.dataset.tooltip = source.label;
+    button.className = source.id === sourceId ? "source is-selected" : "source";
+    button.innerHTML = source.iconHtml;
+    button.addEventListener("click", () => {
+      sourceId = source.id;
+      modelId = "all";
+      openPopover = null;
+      renderAll();
+    });
+    sources.append(button);
+  }
+
+  const modelControl = renderModelControl();
+  const refreshControl = renderRefreshControl();
+  const dateControl = renderDateControl();
+
+  const toolbar = document.createElement("div");
+  toolbar.className = "toolbar";
+  const trailing = document.createElement("div");
+  trailing.className = "toolbar-end";
+  trailing.append(refreshControl, dateControl);
+  toolbar.append(sources, modelControl, trailing);
+
+  header.append(titleRow, toolbar);
   return header;
 }
 
-function renderSection(key: string, products: ProductUsage[]): HTMLElement {
-  const section = document.createElement("section");
-  const heading = document.createElement("h2");
-  heading.textContent = key === "day" ? `${labelDay(selectedDay)} 当天消耗` : "总消耗";
-  section.append(heading, renderGrand(products));
-  const list = document.createElement("ul");
-  list.className = "products";
-  for (const product of products) list.append(renderProduct(key, product));
-  section.append(list);
-  return section;
-}
+function renderModelControl(): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "dropdown-wrap model-wrap";
+  const isOpen = openPopover === "model";
 
-function renderGrand(products: ProductUsage[]): HTMLElement {
-  const ready = products.filter((product) => product.status === "ready");
-  const counts = ready.map(productCounts).reduce(addCounts, { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 });
-  const row = document.createElement("p");
-  row.className = "grand";
-  row.textContent = `${formatTokens(totalTokens(counts))} token，命中 ${formatHitRate(hitRate(counts))}`;
-  return row;
-}
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = isOpen ? "control-button model-trigger is-open" : "control-button model-trigger";
+  trigger.setAttribute("aria-label", "选择模型");
+  trigger.setAttribute("aria-haspopup", "listbox");
+  trigger.setAttribute("aria-expanded", String(isOpen));
+  const currentLabel = modelId === "all" ? "全部模型" : modelId;
+  trigger.title = currentLabel;
+  trigger.innerHTML = `${ICON_MODEL}<span class="control-label"></span>${ICON_CHEVRON}`;
+  const labelNode = trigger.querySelector(".control-label");
+  if (labelNode) labelNode.textContent = currentLabel;
 
-function renderProduct(section: string, product: ProductUsage): HTMLElement {
-  const item = document.createElement("li");
-  item.className = "product";
-  const counts = product.status === "ready" ? productCounts(product) : null;
-  const expandable = product.status === "ready" && product.models.length > 0;
-  const openKey = `${section}:${product.id}`;
-  const open = expandable && openIds.has(openKey);
-  if (open) item.classList.add("is-open");
-  const row = document.createElement("button");
-  row.className = "product-row";
-  row.type = "button";
-  row.disabled = !expandable;
-  if (expandable) {
-    row.setAttribute("aria-expanded", String(open));
-    row.addEventListener("click", () => {
-      if (openIds.has(openKey)) openIds.delete(openKey);
-      else openIds.add(openKey);
-      render();
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openPopover = isOpen ? null : "model";
+    selectingRangeEnd = false;
+    renderHeaderSection();
+  });
+
+  wrap.append(trigger);
+
+  if (isOpen) {
+    const menu = document.createElement("div");
+    menu.className = "popover menu model-menu";
+    menu.setAttribute("role", "listbox");
+    menu.addEventListener("click", (event) => event.stopPropagation());
+
+    const activeMap = activeModelTokenMap();
+    const models = availableModels().sort((left, right) => {
+      const leftActive = activeMap.get(left.id) ?? 0;
+      const rightActive = activeMap.get(right.id) ?? 0;
+      if (rightActive !== leftActive) return rightActive - leftActive;
+      const diff = totalTokens(right.counts) - totalTokens(left.counts);
+      return diff !== 0 ? diff : left.id.localeCompare(right.id);
     });
+
+    const totalActive = [...activeMap.values()].reduce((sum, value) => sum + value, 0);
+
+    menu.append(
+      modelMenuItem("全部模型", modelId === "all", report ? formatWan(totalActive) : "", false, () => {
+        modelId = "all";
+        openPopover = null;
+        renderAll();
+      })
+    );
+
+    if (models.length > 0) {
+      const divider = document.createElement("div");
+      divider.className = "menu-divider";
+      menu.append(divider);
+
+      for (const model of models) {
+        const activeAmount = activeMap.get(model.id) ?? 0;
+        menu.append(
+          modelMenuItem(model.id, modelId === model.id, formatWan(activeAmount), activeAmount === 0, () => {
+            modelId = model.id;
+            openPopover = null;
+            renderAll();
+          })
+        );
+      }
+    } else if (report) {
+      const empty = document.createElement("div");
+      empty.className = "menu-empty";
+      empty.textContent = "当前来源暂无模型记录";
+      menu.append(empty);
+    }
+
+    wrap.append(menu);
   }
-  row.append(
-    labeled("name", product.name),
-    counts ? labeled("tokens", `${formatTokens(totalTokens(counts))} token`) : labeled("tokens", ""),
-    counts ? labeled("hit", `命中 ${formatHitRate(hitRate(counts))}`) : labeled("missing", product.status === "error" ? "读取失败" : "未检测到")
-  );
-  item.append(row);
-  if (open && counts) {
-    item.append(renderColumns(counts));
-    const models = document.createElement("div");
-    models.className = "models";
-    for (const model of product.models) models.append(renderModel(model));
-    item.append(models);
-  }
-  return item;
+
+  return wrap;
 }
 
-function renderModel(model: ModelUsage): HTMLElement {
-  const row = document.createElement("div");
-  row.className = "model-row";
-  row.append(
-    labeled("name", model.id),
-    labeled("tokens", `${formatTokens(totalTokens(model.counts))} token`),
-    labeled("hit", `命中 ${formatHitRate(hitRate(model.counts))}`)
-  );
-  return row;
+function modelMenuItem(
+  label: string,
+  selected: boolean,
+  meta: string,
+  muted: boolean,
+  onClick: () => void
+): HTMLElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("role", "option");
+  button.setAttribute("aria-selected", String(selected));
+  button.className = `menu-item${selected ? " is-selected" : ""}${muted ? " is-muted" : ""}`;
+  button.title = label;
+
+  const text = document.createElement("span");
+  text.className = "menu-item-label";
+  text.textContent = label;
+
+  const trailing = document.createElement("span");
+  trailing.className = "menu-item-trailing";
+  if (meta) {
+    const count = document.createElement("span");
+    count.className = "menu-item-meta";
+    count.textContent = meta;
+    trailing.append(count);
+  }
+  const check = document.createElement("span");
+  check.className = "menu-item-check";
+  if (selected) check.innerHTML = ICON_CHECK;
+  trailing.append(check);
+
+  button.append(text, trailing);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
 }
 
-function renderColumns(counts: TokenCounts): HTMLElement {
-  const columns = document.createElement("div");
-  columns.className = "columns";
-  for (const [label, value] of [
-    ["新输入", counts.freshInput],
-    ["缓存命中", counts.cacheRead],
-    ["缓存写入", counts.cacheWrite],
-    ["输出", counts.output]
-  ] as const) {
+function renderRefreshControl(): HTMLElement {
+  const isOpen = openPopover === "refresh";
+  const isManual = refreshSeconds === null;
+
+  const combo = document.createElement("div");
+  combo.className = `refresh-combo${isOpen ? " is-open" : ""}${isManual ? " is-manual" : ""}`;
+
+  const refresh = document.createElement("button");
+  refresh.className = "refresh-main";
+  refresh.type = "button";
+  refresh.title = "点击立即刷新";
+  refresh.setAttribute("aria-label", "立即刷新");
+  const shortLabel = isManual ? "手动" : `${refreshSeconds}s`;
+  refresh.innerHTML = `${ICON_REFRESH}<span class="control-label">${shortLabel}</span>`;
+  refresh.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (openPopover !== null) {
+      openPopover = null;
+      renderHeaderSection();
+    }
+    refreshNow();
+  });
+
+  const divider = document.createElement("span");
+  divider.className = "refresh-divider";
+  divider.setAttribute("aria-hidden", "true");
+
+  const caret = document.createElement("button");
+  caret.className = "refresh-caret";
+  caret.type = "button";
+  caret.title = "设置自动刷新频率";
+  caret.setAttribute("aria-label", "设置自动刷新频率");
+  caret.setAttribute("aria-haspopup", "menu");
+  caret.setAttribute("aria-expanded", String(isOpen));
+  caret.innerHTML = ICON_CHEVRON;
+  caret.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openPopover = isOpen ? null : "refresh";
+    selectingRangeEnd = false;
+    renderHeaderSection();
+  });
+
+  combo.append(refresh, divider, caret);
+
+  if (isOpen) {
+    const menu = document.createElement("div");
+    menu.className = "popover menu refresh-menu";
+    menu.setAttribute("role", "menu");
+    menu.addEventListener("click", (event) => event.stopPropagation());
+
+    const heading = document.createElement("div");
+    heading.className = "menu-heading";
+    heading.textContent = "自动刷新频率";
+    menu.append(heading);
+
+    for (const item of REFRESH_OPTIONS) {
+      menu.append(
+        refreshMenuItem(item.label, refreshSeconds === item.seconds, () => {
+          refreshSeconds = item.seconds;
+          openPopover = null;
+          scheduleRefresh();
+          renderHeaderSection();
+        })
+      );
+    }
+
+    const menuDivider = document.createElement("div");
+    menuDivider.className = "menu-divider";
+    menu.append(menuDivider);
+
+    menu.append(
+      refreshMenuItem("仅手动刷新", refreshSeconds === null, () => {
+        refreshSeconds = null;
+        openPopover = null;
+        scheduleRefresh();
+        renderHeaderSection();
+      })
+    );
+
+    combo.append(menu);
+  }
+
+  return combo;
+}
+
+function refreshMenuItem(label: string, selected: boolean, onClick: () => void): HTMLElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.setAttribute("role", "menuitemradio");
+  button.setAttribute("aria-checked", String(selected));
+  button.className = selected ? "menu-item is-selected" : "menu-item";
+
+  const text = document.createElement("span");
+  text.className = "menu-item-label";
+  text.textContent = label;
+
+  const check = document.createElement("span");
+  check.className = "menu-item-check";
+  if (selected) check.innerHTML = ICON_CHECK;
+
+  button.append(text, check);
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    onClick();
+  });
+  return button;
+}
+
+function renderDateControl(): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "dropdown-wrap date-wrap";
+  const isOpen = openPopover === "date";
+
+  const button = document.createElement("button");
+  button.className = isOpen ? "control-button date-button is-open" : "control-button date-button";
+  button.type = "button";
+  button.setAttribute("aria-label", "选择日期范围");
+  button.setAttribute("aria-haspopup", "dialog");
+  button.setAttribute("aria-expanded", String(isOpen));
+  button.innerHTML = `${ICON_CALENDAR}<span class="control-label"></span>${ICON_CHEVRON}`;
+  const labelNode = button.querySelector(".control-label");
+  if (labelNode) labelNode.textContent = dateLabel(appliedFilter);
+
+  button.addEventListener("click", (event) => {
+    event.stopPropagation();
+    if (isOpen) {
+      openPopover = null;
+      selectingRangeEnd = false;
+    } else {
+      openPopover = "date";
+      draftFilter = syncFilterBounds({ ...appliedFilter });
+      selectingRangeEnd = false;
+      calendarMonth = monthStart(parseDay(draftFilter.end));
+    }
+    renderHeaderSection();
+  });
+
+  wrap.append(button);
+  if (isOpen) wrap.append(renderDatePopover());
+  return wrap;
+}
+
+function renderDatePopover(): HTMLElement {
+  const popover = document.createElement("div");
+  popover.className = "popover date-popover";
+  popover.setAttribute("role", "dialog");
+  popover.setAttribute("aria-label", "选择统计日期范围");
+  popover.addEventListener("click", (event) => event.stopPropagation());
+
+  const presets = document.createElement("div");
+  presets.className = "presets";
+  for (const preset of DATE_PRESETS) {
+    const item = document.createElement("button");
+    item.type = "button";
+    item.className = draftFilter.preset === preset.id ? "preset is-selected" : "preset";
+    item.textContent = preset.label;
+    item.addEventListener("click", () => {
+      draftFilter = syncFilterBounds(presetFilter(preset.id));
+      selectingRangeEnd = false;
+      calendarMonth = monthStart(parseDay(draftFilter.end));
+      renderHeaderSection();
+    });
+    presets.append(item);
+  }
+
+  const calendar = renderCalendar();
+
+  const inputsRow = document.createElement("div");
+  inputsRow.className = "date-inputs-row";
+  inputsRow.append(
+    dateField("开始", "start", false),
+    rangeArrow(),
+    dateField("结束", "end", draftFilter.followNow)
+  );
+
+  const follow = document.createElement("label");
+  follow.className = "follow";
+  const checkbox = document.createElement("input");
+  checkbox.type = "checkbox";
+  checkbox.checked = draftFilter.followNow;
+  checkbox.addEventListener("change", () => {
+    draftFilter.followNow = checkbox.checked;
+    selectingRangeEnd = false;
+    if (checkbox.checked) {
+      draftFilter.end = localDay(new Date());
+      if (draftFilter.start > draftFilter.end) draftFilter.start = draftFilter.end;
+      calendarMonth = monthStart(parseDay(draftFilter.end));
+    } else if (draftFilter.preset !== "custom") {
+      draftFilter.preset = "custom";
+    }
+    renderHeaderSection();
+  });
+  const followText = document.createElement("span");
+  followText.textContent = "结束日期自动跟随今天";
+  follow.append(checkbox, followText);
+
+  const metaSection = document.createElement("div");
+  metaSection.className = "date-meta";
+  metaSection.append(inputsRow, follow);
+  if (report) {
+    const boundsHint = document.createElement("p");
+    boundsHint.className = "date-bounds-hint";
+    boundsHint.textContent = `本地记录范围：${labelDay(report.rangeStart)} – ${labelDay(report.rangeEnd)}`;
+    metaSection.append(boundsHint);
+  }
+
+  const footer = document.createElement("div");
+  footer.className = "date-footer";
+
+  const summary = document.createElement("span");
+  summary.className = selectingRangeEnd ? "date-summary is-hint" : "date-summary";
+  summary.textContent = dateSummaryText(draftFilter);
+
+  const actions = document.createElement("div");
+  actions.className = "date-actions";
+
+  const cancel = document.createElement("button");
+  cancel.type = "button";
+  cancel.className = "ghost-button";
+  cancel.textContent = "取消";
+  cancel.addEventListener("click", () => {
+    openPopover = null;
+    selectingRangeEnd = false;
+    renderHeaderSection();
+  });
+
+  const confirm = document.createElement("button");
+  confirm.type = "button";
+  confirm.className = "primary-button";
+  confirm.textContent = "确定";
+  confirm.addEventListener("click", () => {
+    const normalized = syncFilterBounds({ ...draftFilter });
+    if (normalized.start > normalized.end) {
+      [normalized.start, normalized.end] = [normalized.end, normalized.start];
+    }
+    appliedFilter = normalized;
+    openPopover = null;
+    selectingRangeEnd = false;
+    renderAll();
+  });
+
+  actions.append(cancel, confirm);
+  footer.append(summary, actions);
+
+  popover.append(presets, calendar, metaSection, footer);
+  return popover;
+}
+
+function rangeArrow(): HTMLElement {
+  const sep = document.createElement("span");
+  sep.className = "date-inputs-sep";
+  sep.textContent = "至";
+  return sep;
+}
+
+function dateField(label: string, key: "start" | "end", disabled: boolean): HTMLElement {
+  const field = document.createElement("label");
+  field.className = disabled ? "date-field is-disabled" : "date-field";
+  const caption = document.createElement("span");
+  caption.textContent = label;
+  const input = document.createElement("input");
+  input.type = "text";
+  input.inputMode = "numeric";
+  input.spellcheck = false;
+  input.autocomplete = "off";
+  input.placeholder = "YYYY/MM/DD";
+  input.value = formatSlashDay(draftFilter[key]);
+  input.disabled = disabled;
+
+  const commit = (shouldRender: boolean) => {
+    const parsed = parseUserDay(input.value);
+    if (!parsed) {
+      input.value = formatSlashDay(draftFilter[key]);
+      return;
+    }
+    const clamped = clampDay(parsed);
+    if (clamped === draftFilter[key]) {
+      input.value = formatSlashDay(clamped);
+      return;
+    }
+    draftFilter[key] = clamped;
+    draftFilter.preset = "custom";
+    selectingRangeEnd = false;
+    if (key === "end") draftFilter.followNow = false;
+    if (draftFilter.start > draftFilter.end) {
+      if (key === "start") draftFilter.end = clamped;
+      else draftFilter.start = clamped;
+    }
+    calendarMonth = monthStart(parseDay(clamped));
+    input.value = formatSlashDay(clamped);
+    if (shouldRender) renderHeaderSection();
+  };
+
+  input.addEventListener("blur", (event) => {
+    const next = event.relatedTarget;
+    const clickingAction =
+      next instanceof Element && Boolean(next.closest(".primary-button, .ghost-button"));
+    commit(!clickingAction);
+  });
+
+  input.addEventListener("keydown", (event) => {
+    if (event.key === "Enter") {
+      event.preventDefault();
+      commit(true);
+    }
+  });
+
+  field.append(caption, input);
+  return field;
+}
+
+function renderCalendar(): HTMLElement {
+  const calendar = document.createElement("div");
+  calendar.className = "calendar";
+
+  const today = localDay(new Date());
+  const minDay = minSelectableDay();
+  const prevMonth = shiftMonth(calendarMonth, -1);
+  const nextMonth = shiftMonth(calendarMonth, 1);
+  const canGoPrev = !minDay || localDay(monthEnd(prevMonth)) >= minDay;
+  const canGoNext = localDay(nextMonth) <= today;
+
+  const title = document.createElement("div");
+  title.className = "calendar-title";
+
+  const previous = document.createElement("button");
+  previous.type = "button";
+  previous.className = "calendar-nav";
+  previous.setAttribute("aria-label", "上个月");
+  previous.disabled = !canGoPrev;
+  previous.innerHTML = ICON_PREV;
+  previous.addEventListener("click", () => {
+    if (!canGoPrev) return;
+    calendarMonth = prevMonth;
+    renderHeaderSection();
+  });
+
+  const next = document.createElement("button");
+  next.type = "button";
+  next.className = "calendar-nav";
+  next.setAttribute("aria-label", "下个月");
+  next.disabled = !canGoNext;
+  next.innerHTML = ICON_NEXT;
+  next.addEventListener("click", () => {
+    if (!canGoNext) return;
+    calendarMonth = nextMonth;
+    renderHeaderSection();
+  });
+
+  const label = document.createElement("strong");
+  label.textContent = `${calendarMonth.getFullYear()} 年 ${calendarMonth.getMonth() + 1} 月`;
+  title.append(previous, label, next);
+
+  const weekdays = document.createElement("div");
+  weekdays.className = "calendar-weekdays";
+  for (const name of ["日", "一", "二", "三", "四", "五", "六"]) {
     const cell = document.createElement("span");
-    const caption = document.createElement("em");
-    caption.textContent = label;
-    const amount = document.createElement("strong");
-    amount.textContent = formatTokens(value);
-    cell.append(caption, amount);
-    columns.append(cell);
+    cell.textContent = name;
+    weekdays.append(cell);
   }
-  return columns;
+
+  const days = document.createElement("div");
+  days.className = "calendar-grid";
+  const first = new Date(calendarMonth);
+  for (let index = 0; index < first.getDay(); index += 1) {
+    const empty = document.createElement("span");
+    empty.className = "calendar-empty";
+    days.append(empty);
+  }
+
+  const rangeStart = draftFilter.start <= draftFilter.end ? draftFilter.start : draftFilter.end;
+  const rangeEnd = draftFilter.end >= draftFilter.start ? draftFilter.end : draftFilter.start;
+  const dayButtons: HTMLButtonElement[] = [];
+
+  const updatePreview = (hovered: string | null) => {
+    if (!selectingRangeEnd) return;
+    const anchor = draftFilter.start;
+    const previewStart = hovered ? (hovered < anchor ? hovered : anchor) : anchor;
+    const previewEnd = hovered ? (hovered > anchor ? hovered : anchor) : anchor;
+    for (const btn of dayButtons) {
+      const value = btn.dataset.day ?? "";
+      btn.classList.remove("is-preview", "is-preview-start", "is-preview-end", "is-preview-single");
+      if (!hovered || value < previewStart || value > previewEnd) continue;
+      if (previewStart === previewEnd) {
+        btn.classList.add("is-preview-single");
+      } else if (value === previewStart) {
+        btn.classList.add("is-preview-start");
+      } else if (value === previewEnd) {
+        btn.classList.add("is-preview-end");
+      } else {
+        btn.classList.add("is-preview");
+      }
+    }
+  };
+
+  const cursor = new Date(first);
+  while (cursor.getMonth() === first.getMonth()) {
+    const day = localDay(cursor);
+    const disabled = (minDay !== null && day < minDay) || day > today;
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "calendar-day";
+    button.dataset.day = day;
+    button.textContent = String(cursor.getDate());
+    button.disabled = disabled;
+
+    if (day === today) button.classList.add("is-today");
+    if (disabled) {
+      button.classList.add("is-disabled");
+    } else if (day >= rangeStart && day <= rangeEnd) {
+      if (rangeStart === rangeEnd) {
+        button.classList.add("is-single");
+      } else if (day === rangeStart) {
+        button.classList.add("is-start");
+      } else if (day === rangeEnd) {
+        button.classList.add("is-end");
+      } else {
+        button.classList.add("in-range");
+      }
+    }
+
+    if (!disabled) {
+      button.addEventListener("mouseenter", () => updatePreview(day));
+      button.addEventListener("click", () => {
+        if (!selectingRangeEnd) {
+          draftFilter = { preset: "custom", start: day, end: day, followNow: false };
+          selectingRangeEnd = true;
+        } else {
+          const start = day < draftFilter.start ? day : draftFilter.start;
+          const end = day > draftFilter.start ? day : draftFilter.start;
+          draftFilter = { preset: "custom", start, end, followNow: false };
+          selectingRangeEnd = false;
+        }
+        renderHeaderSection();
+      });
+      dayButtons.push(button);
+    }
+
+    days.append(button);
+    cursor.setDate(cursor.getDate() + 1);
+  }
+
+  days.addEventListener("mouseleave", () => updatePreview(null));
+  calendar.append(title, weekdays, days);
+  return calendar;
 }
 
-function weekProducts(): ProductUsage[] {
-  return (report?.products ?? []).map((product) => ({
-    id: product.id,
-    name: product.name,
-    status: product.status,
-    models: sumModels(rangeDays().map((day) => product.days[day] ?? []))
-  }));
+function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
+  const board = document.createElement("div");
+  board.className = "board";
+  const rate = hitRate(counts);
+  const percent = rate === null ? 0 : Math.round(rate * 100);
+
+  const hero = document.createElement("section");
+  hero.className = "hero";
+  const main = document.createElement("div");
+  const kicker = document.createElement("p");
+  kicker.className = "kicker";
+  kicker.textContent = "真实消耗 Tokens";
+  const line = document.createElement("div");
+  line.className = "hero-line";
+  const value = document.createElement("p");
+  value.className = "hero-value";
+  value.textContent = formatExact(totalTokens(counts));
+  const approx = document.createElement("span");
+  approx.className = "approx";
+  approx.textContent = `≈ ${formatWan(totalTokens(counts))}`;
+  line.append(value, approx);
+  main.append(kicker, line);
+  const side = document.createElement("div");
+  side.className = "side-stats";
+  side.append(stat("总计", formatWan(totalTokens(total))));
+  hero.append(main, side);
+
+  const tiles = document.createElement("div");
+  tiles.className = "tiles";
+  for (const [label, amount] of [
+    ["新输入", counts.freshInput],
+    ["输出", counts.output],
+    ["缓存写入", counts.cacheWrite],
+    ["缓存命中", counts.cacheRead]
+  ] as const) {
+    tiles.append(tile(label, formatWan(amount)));
+  }
+
+  const hit = document.createElement("section");
+  hit.className = "hit";
+  const label = document.createElement("div");
+  label.className = "hit-label";
+  const caption = document.createElement("span");
+  caption.textContent = "缓存命中率";
+  const figure = document.createElement("strong");
+  figure.textContent = formatHitRate(rate);
+  label.append(caption, figure);
+  const bar = document.createElement("div");
+  bar.className = "bar";
+  const fill = document.createElement("span");
+  fill.style.width = `${percent}%`;
+  bar.append(fill);
+  hit.append(label, bar);
+
+  board.append(hero, tiles, hit);
+  return board;
 }
 
-function dayProducts(): ProductUsage[] {
-  return (report?.products ?? []).map((product) => ({
-    id: product.id,
-    name: product.name,
-    status: product.status,
-    models: product.days[selectedDay] ?? []
-  }));
+function stat(label: string, value: string): HTMLElement {
+  const node = document.createElement("div");
+  const caption = document.createElement("span");
+  caption.className = "kicker";
+  caption.textContent = label;
+  const amount = document.createElement("strong");
+  amount.textContent = value;
+  node.append(caption, amount);
+  return node;
+}
+
+function tile(label: string, value: string): HTMLElement {
+  const node = document.createElement("article");
+  node.className = "tile";
+  node.append(stat(label, value));
+  return node;
+}
+
+function shownCounts(): TokenCounts {
+  return productCounts({ id: "shown", name: "", status: "ready", models: filteredModels(activeDays()) });
+}
+
+function totalCounts(): TokenCounts {
+  return productCounts({ id: "total", name: "", status: "ready", models: filteredModels(null) });
+}
+
+function filteredModels(days: string[] | null, ignoreModelFilter = false): ModelUsage[] {
+  const models = sumModels(
+    scopedProducts().map((product) => {
+      const lists = (days ?? rangeDays()).map((item) => product.days[item] ?? []);
+      return sumModels(lists);
+    })
+  );
+  if (ignoreModelFilter || modelId === "all") return models;
+  return models.filter((model) => model.id === modelId);
+}
+
+function availableModels(): ModelUsage[] {
+  return filteredModels(null, true).sort((left, right) => totalTokens(right.counts) - totalTokens(left.counts));
+}
+
+function activeModelTokenMap(): Map<string, number> {
+  const map = new Map<string, number>();
+  for (const model of filteredModels(activeDays(), true)) {
+    map.set(model.id, totalTokens(model.counts));
+  }
+  return map;
+}
+
+function scopedProducts(): NonNullable<UsageReport["products"]> {
+  return (report?.products ?? []).filter((product) => sourceId === "all" || product.id === sourceId);
 }
 
 function rangeDays(): string[] {
@@ -244,9 +957,128 @@ function rangeDays(): string[] {
   return days;
 }
 
-function defaultDay(): string {
-  return localDay(new Date());
+function resolvedRange(filter: DateFilter): { start: string; end: string } {
+  const today = localDay(new Date());
+  if (filter.preset !== "custom" && filter.followNow) {
+    const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
+    const days = preset ? preset.days : 1;
+    return { start: shiftDay(today, 1 - days), end: today };
+  }
+  const start = filter.start <= filter.end ? filter.start : filter.end;
+  const end = filter.followNow ? today : filter.end >= filter.start ? filter.end : filter.start;
+  return start <= end ? { start, end } : { start: end, end: start };
 }
+
+function activeDays(): string[] {
+  const { start, end } = resolvedRange(appliedFilter);
+  return rangeDays().filter((day) => day >= start && day <= end);
+}
+
+function minSelectableDay(): string | null {
+  return report?.rangeStart ?? null;
+}
+
+function clampDay(day: string): string {
+  const today = localDay(new Date());
+  const minDay = minSelectableDay();
+  if (day > today) return today;
+  if (minDay && day < minDay) return minDay;
+  return day;
+}
+
+function syncFilterBounds(filter: DateFilter): DateFilter {
+  const today = localDay(new Date());
+  if (filter.preset !== "custom" && filter.followNow) {
+    const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
+    const days = preset ? preset.days : 1;
+    return {
+      preset: filter.preset,
+      start: clampDay(shiftDay(today, 1 - days)),
+      end: today,
+      followNow: true
+    };
+  }
+  const start = clampDay(filter.start);
+  const end = filter.followNow ? today : clampDay(filter.end);
+  return {
+    ...filter,
+    start: start <= end ? start : end,
+    end: end >= start ? end : start
+  };
+}
+
+function todayFilter(): DateFilter {
+  const today = localDay(new Date());
+  return { preset: "today", start: today, end: today, followNow: true };
+}
+
+function presetFilter(preset: PresetId): DateFilter {
+  const today = localDay(new Date());
+  const found = DATE_PRESETS.find((item) => item.id === preset);
+  const days = found ? found.days : 1;
+  return { preset, start: shiftDay(today, 1 - days), end: today, followNow: true };
+}
+
+function dateLabel(filter: DateFilter): string {
+  const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
+  if (preset) return preset.label;
+  if (filter.followNow) return `${labelDay(filter.start)} – 今天`;
+  return filter.start === filter.end
+    ? labelDay(filter.start)
+    : `${labelDay(filter.start)} – ${labelDay(filter.end)}`;
+}
+
+function dateSummaryText(filter: DateFilter): string {
+  if (selectingRangeEnd) return `${labelDay(filter.start)} · 请选择结束日期`;
+  const { start, end } = resolvedRange(filter);
+  const span = daySpan(start, end);
+  if (start === end) return `${labelDay(start)} · 共 1 天`;
+  return `${labelDay(start)} – ${labelDay(end)} · 共 ${span} 天`;
+}
+
+function daySpan(start: string, end: string): number {
+  const diff = parseDay(end).getTime() - parseDay(start).getTime();
+  return Math.max(1, Math.round(diff / 86_400_000) + 1);
+}
+
+function parseDay(day: string): Date {
+  return new Date(`${day}T00:00:00`);
+}
+
+function monthStart(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth(), 1);
+}
+
+function monthEnd(date: Date): Date {
+  return new Date(date.getFullYear(), date.getMonth() + 1, 0);
+}
+
+function shiftMonth(date: Date, amount: number): Date {
+  return new Date(date.getFullYear(), date.getMonth() + amount, 1);
+}
+
+function shiftDay(day: string, amount: number): string {
+  const date = parseDay(day);
+  date.setDate(date.getDate() + amount);
+  return localDay(date);
+}
+
+document.addEventListener("pointerdown", (event) => {
+  if (openPopover === null) return;
+  const target = event.target;
+  if (
+    target instanceof Element &&
+    target.closest(".popover, .dropdown-wrap, .refresh-combo, .source, .window-button")
+  ) {
+    return;
+  }
+  closePopover();
+});
+
+document.addEventListener("keydown", (event) => {
+  if (event.key !== "Escape" || openPopover === null) return;
+  closePopover();
+});
 
 function localDay(date: Date): string {
   const month = String(date.getMonth() + 1).padStart(2, "0");
@@ -259,16 +1091,30 @@ function labelDay(day: string): string {
   return `${Number(month)}/${Number(date)}`;
 }
 
-function labeled(className: string, text: string): HTMLElement {
-  const node = document.createElement("span");
-  node.className = className;
-  node.textContent = text;
-  return node;
+function formatSlashDay(day: string): string {
+  return day.replaceAll("-", "/");
+}
+
+function parseUserDay(raw: string): string | null {
+  const match = raw.trim().match(/^(\d{4})[-/.](\d{1,2})[-/.](\d{1,2})$/);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  const date = new Date(year, month - 1, day);
+  if (
+    date.getFullYear() !== year ||
+    date.getMonth() !== month - 1 ||
+    date.getDate() !== day
+  ) {
+    return null;
+  }
+  return localDay(date);
 }
 
 function message(text: string): HTMLElement {
   const note = document.createElement("p");
-  note.className = "sample-note";
+  note.className = "note";
   note.textContent = text;
   return note;
 }
