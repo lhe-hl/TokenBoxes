@@ -6,6 +6,10 @@ on:
       - "v*"
   workflow_dispatch:
 
+# The default workflow token is read-only; publishing a Release needs contents:write.
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: windows-latest
