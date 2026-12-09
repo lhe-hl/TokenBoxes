@@ -1,6 +1,6 @@
 {
   "name": "tokenboxes",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "private": true,
   "description": "Windows desktop widget for local AI token usage",
   "main": "electron/main.cjs",
