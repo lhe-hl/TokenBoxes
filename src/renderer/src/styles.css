@@ -46,14 +46,27 @@ body,
   font-weight: 500;
 }
 
-.day-select {
+.header-actions {
+  display: flex;
+  align-items: center;
+  gap: 6px;
   margin-left: auto;
+  -webkit-app-region: no-drag;
+}
+
+.day-select,
+.refresh {
   border: 1px solid rgba(255, 255, 255, 0.18);
   border-radius: 8px;
   background: rgba(255, 255, 255, 0.06);
   color: inherit;
   font: inherit;
   -webkit-app-region: no-drag;
+}
+
+.refresh {
+  padding: 2px 8px;
+  cursor: pointer;
 }
 
 .card h2,

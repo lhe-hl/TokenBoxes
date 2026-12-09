@@ -15,25 +15,55 @@ import {
 const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
+const REFRESH_SECONDS = [5, 10, 30, 60];
+
 const openIds = new Set<string>();
 let report: UsageReport | null = null;
 let selectedDay = defaultDay();
+let refreshSeconds = 30;
+let refreshTimer = 0;
+let loading = false;
+let refreshQueued = false;
 
 const card = document.createElement("section");
 card.className = "card";
 app.append(card);
 renderLoading();
-loadReport();
+void loadReport();
+scheduleRefresh();
 
 async function loadReport(): Promise<void> {
+  if (loading) {
+    refreshQueued = true;
+    return;
+  }
+  loading = true;
   try {
     const response = await fetch("/api/week");
     if (!response.ok) throw new Error(String(response.status));
     report = await response.json() as UsageReport;
     render();
   } catch {
-    card.replaceChildren(renderHeader(), message("用量读取失败"));
+    if (!report) card.replaceChildren(renderHeader(), message("用量读取失败"));
+  } finally {
+    loading = false;
+    if (refreshQueued) {
+      refreshQueued = false;
+      void loadReport();
+    }
   }
+}
+
+function scheduleRefresh(): void {
+  window.clearInterval(refreshTimer);
+  refreshTimer = window.setInterval(() => {
+    void loadReport();
+  }, refreshSeconds * 1000);
+}
+
+function refreshNow(): void {
+  void loadReport();
+  scheduleRefresh();
 }
 
 function render(): void {
@@ -50,6 +80,28 @@ function renderHeader(): HTMLElement {
   header.className = "header";
   const title = document.createElement("h1");
   title.textContent = "TokenBoxes";
+  const refreshSelect = document.createElement("select");
+  refreshSelect.className = "day-select";
+  refreshSelect.setAttribute("aria-label", "刷新间隔");
+  for (const seconds of REFRESH_SECONDS) {
+    const option = document.createElement("option");
+    option.value = String(seconds);
+    option.textContent = `${seconds}s`;
+    option.selected = seconds === refreshSeconds;
+    refreshSelect.append(option);
+  }
+  refreshSelect.addEventListener("change", () => {
+    refreshSeconds = Number(refreshSelect.value);
+    scheduleRefresh();
+  });
+  const refresh = document.createElement("button");
+  refresh.className = "refresh";
+  refresh.type = "button";
+  refresh.textContent = "刷新";
+  refresh.addEventListener("click", refreshNow);
+  const actions = document.createElement("div");
+  actions.className = "header-actions";
+  actions.append(refreshSelect, refresh);
   const select = document.createElement("select");
   select.className = "day-select";
   select.setAttribute("aria-label", "选择日期");
@@ -70,7 +122,7 @@ function renderHeader(): HTMLElement {
   close.textContent = "×";
   close.setAttribute("aria-label", "关闭");
   close.addEventListener("click", () => window.widget?.close());
-  header.append(title, select, close);
+  header.append(title, actions, select, close);
   return header;
 }
 
