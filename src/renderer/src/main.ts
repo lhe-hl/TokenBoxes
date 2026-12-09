@@ -75,12 +75,65 @@ const ICON_PREV =
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m15 6-6 6 6 6"/></svg>`;
 const ICON_NEXT =
   `<svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6"/></svg>`;
+const ICON_SUN =
+  `<svg class="icon-theme" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>`;
+const ICON_MOON =
+  `<svg class="icon-theme" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.8A8.2 8.2 0 1 1 9.2 3.8a6.7 6.7 0 0 0 11 11Z"/></svg>`;
+
+const THEME_STORAGE_KEY = "tokenboxes-theme";
+const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
+
+function readInitialTheme(): ThemeMode {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return saved;
+  } catch {
+    /* ignore storage error */
+  }
+  return systemDarkQuery.matches ? "dark" : "light";
+}
+
+let theme: ThemeMode = readInitialTheme();
+
+function applyTheme(next: ThemeMode, persist: boolean): void {
+  theme = next;
+  document.documentElement.dataset.theme = next;
+  window.widget?.setTheme?.(next);
+  if (persist) {
+    try {
+      window.localStorage.setItem(THEME_STORAGE_KEY, next);
+    } catch {
+      /* ignore storage error */
+    }
+  }
+}
+
+applyTheme(theme, false);
+systemDarkQuery.addEventListener("change", (event) => {
+  try {
+    const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
+    if (saved === "light" || saved === "dark") return;
+  } catch {
+    /* ignore */
+  }
+  applyTheme(event.matches ? "dark" : "light", false);
+  renderHeaderSection();
+});
+
+function createRefractLayer(): HTMLSpanElement {
+  const layer = document.createElement("span");
+  layer.className = "glass-refract";
+  layer.setAttribute("aria-hidden", "true");
+  return layer;
+}
 
 const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
 let report: UsageReport | null = null;
 let sourceId = "all";
+let lastSourceIndex: number | null = null;
+let pendingThumbFlip: { thumb: HTMLElement; targetIndex: number } | null = null;
 let modelId = "all";
 let refreshSeconds: number | null = 30;
 let refreshTimer = 0;
@@ -192,7 +245,19 @@ function renderHeaderSection(): void {
   }
   nodes.push(renderHeader());
   headerSlot.replaceChildren(...nodes);
+  applyPendingThumbFlip();
   syncRefreshSpinState();
+}
+
+function applyPendingThumbFlip(): void {
+  if (pendingThumbFlip === null) return;
+  const { thumb, targetIndex } = pendingThumbFlip;
+  pendingThumbFlip = null;
+  // Flush the parked position while the thumb is live, then slide it over:
+  // a transform transition only starts from a committed computed style.
+  void thumb.offsetWidth;
+  thumb.style.transition = "";
+  thumb.style.setProperty("--thumb-index", String(targetIndex));
 }
 
 function renderBoardSection(): void {
@@ -214,6 +279,19 @@ function renderHeader(): HTMLElement {
 
   const windowControls = document.createElement("div");
   windowControls.className = "window-controls";
+
+  const themeToggle = document.createElement("button");
+  themeToggle.className = "window-button window-button-theme";
+  themeToggle.type = "button";
+  const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
+  themeToggle.setAttribute("aria-label", nextThemeLabel);
+  themeToggle.title = nextThemeLabel;
+  themeToggle.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+  themeToggle.addEventListener("click", () => {
+    applyTheme(theme === "dark" ? "light" : "dark", true);
+    renderHeaderSection();
+  });
+
   const minimize = document.createElement("button");
   minimize.className = "window-button";
   minimize.type = "button";
@@ -226,7 +304,7 @@ function renderHeader(): HTMLElement {
   close.textContent = "×";
   close.setAttribute("aria-label", "关闭");
   close.addEventListener("click", () => window.widget?.close());
-  windowControls.append(minimize, close);
+  windowControls.append(themeToggle, minimize, close);
 
   const titleRow = document.createElement("div");
   titleRow.className = "title-row";
@@ -236,6 +314,25 @@ function renderHeader(): HTMLElement {
   sources.className = "sources";
   sources.setAttribute("role", "tablist");
   sources.setAttribute("aria-label", "来源筛选");
+
+  const selectedIndex = SOURCES.findIndex((source) => source.id === sourceId);
+  const thumb = document.createElement("span");
+  thumb.className = "source-thumb";
+  thumb.setAttribute("aria-hidden", "true");
+  const fromIndex =
+    lastSourceIndex !== null && lastSourceIndex !== selectedIndex
+      ? lastSourceIndex
+      : selectedIndex;
+  thumb.style.setProperty("--thumb-index", String(fromIndex));
+  if (fromIndex !== selectedIndex) {
+    // The header is still detached here, so the slide is armed now and applied
+    // by applyPendingThumbFlip() once the thumb is live in the document.
+    thumb.style.transition = "none";
+    pendingThumbFlip = { thumb, targetIndex: selectedIndex };
+  }
+  sources.append(thumb);
+  lastSourceIndex = selectedIndex;
+
   for (const source of SOURCES) {
     const button = document.createElement("button");
     button.type = "button";
@@ -841,8 +938,10 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   const percent = rate === null ? 0 : Math.round(rate * 100);
 
   const hero = document.createElement("section");
-  hero.className = "hero";
+  hero.className = "hero glass-card";
+  hero.append(createRefractLayer());
   const main = document.createElement("div");
+  main.className = "hero-main";
   const kicker = document.createElement("p");
   kicker.className = "kicker";
   kicker.textContent = "真实消耗 Tokens";
@@ -882,7 +981,8 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   }
 
   const hit = document.createElement("section");
-  hit.className = "hit";
+  hit.className = "hit glass-card";
+  hit.append(createRefractLayer());
   const label = document.createElement("div");
   label.className = "hit-label";
   const caption = document.createElement("span");
@@ -959,8 +1059,8 @@ function stat(label: string, value: string): HTMLElement {
 
 function tile(label: string, value: string): HTMLElement {
   const node = document.createElement("article");
-  node.className = "tile";
-  node.append(stat(label, value));
+  node.className = "tile glass-card";
+  node.append(createRefractLayer(), stat(label, value));
   return node;
 }
 
