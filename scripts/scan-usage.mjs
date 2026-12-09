@@ -24,7 +24,7 @@ function localDay(time) {
 }
 
 function emptyCounts() {
-  return { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0 };
+  return { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, requests: 0 };
 }
 
 function number(value) {
@@ -45,6 +45,7 @@ function add(bucket, day, model, counts) {
   current.cacheRead += counts.cacheRead;
   current.cacheWrite += counts.cacheWrite;
   current.output += counts.output;
+  current.requests += 1;
   models[model] = current;
 }
 
