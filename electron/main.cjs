@@ -33,6 +33,14 @@ function createWindow() {
   window.once("ready-to-show", () => {
     window.show();
     window.focus();
+    setTimeout(() => {
+      if (!window.isDestroyed()) {
+        if (window.isMinimized()) window.restore();
+        window.show();
+        window.moveTop();
+        window.focus();
+      }
+    }, 150);
   });
   window.webContents.on("did-fail-load", (_e, code, desc) => {
     console.error("did-fail-load:", code, desc);
