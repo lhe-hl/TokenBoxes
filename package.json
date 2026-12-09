@@ -4,9 +4,13 @@
   "private": true,
   "description": "Windows desktop widget for local AI token usage",
   "main": "electron/main.cjs",
+  "engines": {
+    "node": ">=22.5.0"
+  },
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"wait-on http://127.0.0.1:5173 && electron .\"",
-    "typecheck": "tsc --noEmit"
+    "typecheck": "tsc --noEmit",
+    "test": "node --test scripts/scan-usage.test.mjs"
   },
   "devDependencies": {
     "concurrently": "^9.2.1",

@@ -25,6 +25,8 @@ export interface UsageReport {
     id: string;
     name: string;
     status: ProductUsage["status"];
+    sourcePresent?: boolean;
+    errorMessage?: string;
     days: Record<string, ModelUsage[]>;
   }>;
 }
