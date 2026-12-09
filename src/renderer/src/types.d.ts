@@ -1,6 +1,9 @@
+type ThemeMode = "light" | "dark";
+
 interface WidgetBridge {
   minimize: () => void;
   close: () => void;
+  setTheme?: (theme: ThemeMode) => void;
 }
 
 interface Window {

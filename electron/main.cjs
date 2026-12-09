@@ -1,7 +1,7 @@
-const { app, BrowserWindow, ipcMain } = require("electron");
+const { app, BrowserWindow, ipcMain, nativeTheme } = require("electron");
 const path = require("node:path");
 
-const DEV_URL = "http://127.0.0.1:5173";
+const DEV_URL = "http://127.0.0.1:1212";
 
 app.setAppUserModelId("local.tokenboxes.widget");
 
@@ -11,12 +11,15 @@ function createWindow() {
     height: 720,
     minWidth: 760,
     minHeight: 560,
-    show: false,
+    show: true,
     frame: false,
+    thickFrame: true,
     transparent: false,
-    backgroundColor: "#eef1f6",
+    backgroundColor: "#00000000",
+    backgroundMaterial: "acrylic",
+    roundedCorners: true,
     alwaysOnTop: false,
-    hasShadow: false,
+    hasShadow: true,
     resizable: true,
     title: "TokenBoxes",
     webPreferences: {
@@ -27,7 +30,13 @@ function createWindow() {
     }
   });
 
-  window.once("ready-to-show", () => window.show());
+  window.once("ready-to-show", () => {
+    window.show();
+    window.focus();
+  });
+  window.webContents.on("did-fail-load", (_e, code, desc) => {
+    console.error("did-fail-load:", code, desc);
+  });
   window.loadURL(DEV_URL);
 }
 
@@ -37,6 +46,9 @@ app.whenReady().then(() => {
   });
   ipcMain.on("widget:close", (event) => {
     BrowserWindow.fromWebContents(event.sender)?.close();
+  });
+  ipcMain.on("widget:set-theme", (_event, theme) => {
+    nativeTheme.themeSource = theme === "dark" ? "dark" : "light";
   });
   createWindow();
 
