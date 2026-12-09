@@ -4,6 +4,7 @@ interface WidgetBridge {
   minimize: () => void;
   close: () => void;
   setTheme?: (theme: ThemeMode) => void;
+  getWeek?: () => Promise<import("./tokens").UsageReport>;
 }
 
 interface Window {
@@ -18,4 +19,9 @@ declare module "*.svg" {
 declare module "*.png" {
   const src: string;
   export default src;
+}
+
+declare module "echarts/dist/echarts.esm.min.js" {
+  import * as echarts from "echarts";
+  export = echarts;
 }

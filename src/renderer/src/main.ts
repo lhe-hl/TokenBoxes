@@ -1,9 +1,13 @@
 import antigravityIconUrl from "./assets/icons/antigravity.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
+import { mountUsageChart, type UsageChartSpec } from "./usage-chart";
 import {
+  findModelPrice,
   formatExact,
   formatHitRate,
+  formatUsd,
   formatWan,
+  modelCost,
   hitRate,
   productCounts,
   sumModels,
@@ -21,6 +25,7 @@ const REFRESH_OPTIONS = [
 ] as const;
 
 const DATE_PRESETS = [
+  { id: "all", label: "全部" },
   { id: "today", label: "今天", days: 1 },
   { id: "7d", label: "近 7 天", days: 7 },
   { id: "14d", label: "近 14 天", days: 14 },
@@ -133,7 +138,10 @@ if (!app) throw new Error("Missing #app");
 let report: UsageReport | null = null;
 let sourceId = "all";
 let lastSourceIndex: number | null = null;
-let pendingThumbFlip: { thumb: HTMLElement; targetIndex: number } | null = null;
+let lastPresetIndex: number | null = null;
+let pendingThumbFlips: Array<{ thumb: HTMLElement; varName: string; targetIndex: number }> = [];
+let pendingMonthFlip: { direction: number; oldGrid: HTMLElement } | null = null;
+let lastRenderedPopover: OpenPopover = null;
 let modelId = "all";
 let refreshSeconds: number | null = 30;
 let refreshTimer = 0;
@@ -169,9 +177,15 @@ async function loadReport(): Promise<void> {
   loading = true;
   syncRefreshSpinState();
   try {
-    const response = await fetch("/api/week");
-    if (!response.ok) throw new Error(String(response.status));
-    report = (await response.json()) as UsageReport;
+    if (window.widget?.getWeek) {
+      // Electron (dev + packaged): the scan runs in the main process over IPC.
+      report = await window.widget.getWeek();
+    } else {
+      // Plain browser against the vite dev server: keep the middleware path.
+      const response = await fetch("/api/week");
+      if (!response.ok) throw new Error(String(response.status));
+      report = (await response.json()) as UsageReport;
+    }
     const choices = availableModels();
     const modelReset = modelId !== "all" && !choices.some((model) => model.id === modelId);
     if (modelReset) modelId = "all";
@@ -231,6 +245,10 @@ function closePopover(): void {
 
 function renderHeaderSection(): void {
   card.classList.toggle("has-open-popover", openPopover !== null);
+  // A re-render with the same popover open is an in-place refresh (preset click,
+  // month flip...); only a fresh open should replay the entrance animation.
+  const popoverSteady = openPopover !== null && openPopover === lastRenderedPopover;
+  lastRenderedPopover = openPopover;
   const nodes: HTMLElement[] = [];
   if (openPopover !== null) {
     const backdrop = document.createElement("div");
@@ -243,29 +261,75 @@ function renderHeaderSection(): void {
     });
     nodes.push(backdrop);
   }
-  nodes.push(renderHeader());
+  nodes.push(renderHeader(popoverSteady));
   headerSlot.replaceChildren(...nodes);
-  applyPendingThumbFlip();
+  applyPendingEffects();
   syncRefreshSpinState();
 }
 
-function applyPendingThumbFlip(): void {
-  if (pendingThumbFlip === null) return;
-  const { thumb, targetIndex } = pendingThumbFlip;
-  pendingThumbFlip = null;
-  // Flush the parked position while the thumb is live, then slide it over:
-  // a transform transition only starts from a committed computed style.
-  void thumb.offsetWidth;
-  thumb.style.transition = "";
-  thumb.style.setProperty("--thumb-index", String(targetIndex));
+function queueThumbFlip(thumb: HTMLElement, varName: string, fromIndex: number, targetIndex: number): void {
+  // The header is still detached while its DOM is rebuilt, so the slide is
+  // armed here and applied by applyPendingEffects() once live in the document.
+  thumb.style.setProperty(varName, String(fromIndex));
+  thumb.style.transition = "none";
+  pendingThumbFlips.push({ thumb, varName, targetIndex });
 }
+
+function armMonthFlip(direction: number): void {
+  // Snapshot the mounted grid before the re-render destroys it, so the old
+  // month can roll out while the fresh one rolls in.
+  const grid = document.querySelector<HTMLElement>(
+    ".date-popover .calendar-grid-wrap > .calendar-grid:not(.calendar-grid-ghost)"
+  );
+  if (grid) pendingMonthFlip = { direction, oldGrid: grid.cloneNode(true) as HTMLElement };
+}
+
+function applyPendingEffects(): void {
+  const flips = pendingThumbFlips;
+  pendingThumbFlips = [];
+  for (const { thumb, varName, targetIndex } of flips) {
+    // Flush the parked position while the thumb is live, then slide it over:
+    // a transform transition only starts from a committed computed style.
+    void thumb.offsetWidth;
+    thumb.style.transition = "";
+    thumb.style.setProperty(varName, String(targetIndex));
+  }
+  applyPendingMonthFlip();
+}
+
+function applyPendingMonthFlip(): void {
+  const flip = pendingMonthFlip;
+  pendingMonthFlip = null;
+  if (!flip) return;
+  const wrap = document.querySelector<HTMLElement>(".date-popover .calendar-grid-wrap");
+  const fresh = wrap?.querySelector<HTMLElement>(":scope > .calendar-grid:not(.calendar-grid-ghost)");
+  if (!wrap || !fresh) return;
+  const dir = flip.direction > 0 ? "next" : "prev";
+  fresh.classList.add(`is-month-in-${dir}`);
+  const ghost = flip.oldGrid;
+  ghost.classList.add("calendar-grid-ghost", `is-month-out-${dir}`);
+  wrap.append(ghost);
+  ghost.addEventListener(
+    "animationend",
+    (event) => {
+      if (event.target === ghost) ghost.remove();
+    },
+    { once: true }
+  );
+}
+
+let releaseChart = () => {};
 
 function renderBoardSection(): void {
   if (!report) return;
+  releaseChart();
+  releaseChart = () => {};
   boardSlot.replaceChildren(renderBoard(shownCounts(), totalCounts()));
+  const host = boardSlot.querySelector(".usage-chart-canvas");
+  if (host instanceof HTMLElement) releaseChart = mountUsageChart(host, buildChartSpec());
 }
 
-function renderHeader(): HTMLElement {
+function renderHeader(popoverSteady: boolean): HTMLElement {
   const header = document.createElement("header");
   header.className = "header";
 
@@ -290,6 +354,7 @@ function renderHeader(): HTMLElement {
   themeToggle.addEventListener("click", () => {
     applyTheme(theme === "dark" ? "light" : "dark", true);
     renderHeaderSection();
+    if (report) renderBoardSection();
   });
 
   const minimize = document.createElement("button");
@@ -323,12 +388,10 @@ function renderHeader(): HTMLElement {
     lastSourceIndex !== null && lastSourceIndex !== selectedIndex
       ? lastSourceIndex
       : selectedIndex;
-  thumb.style.setProperty("--thumb-index", String(fromIndex));
   if (fromIndex !== selectedIndex) {
-    // The header is still detached here, so the slide is armed now and applied
-    // by applyPendingThumbFlip() once the thumb is live in the document.
-    thumb.style.transition = "none";
-    pendingThumbFlip = { thumb, targetIndex: selectedIndex };
+    queueThumbFlip(thumb, "--thumb-index", fromIndex, selectedIndex);
+  } else {
+    thumb.style.setProperty("--thumb-index", String(fromIndex));
   }
   sources.append(thumb);
   lastSourceIndex = selectedIndex;
@@ -351,9 +414,9 @@ function renderHeader(): HTMLElement {
     sources.append(button);
   }
 
-  const modelControl = renderModelControl();
-  const refreshControl = renderRefreshControl();
-  const dateControl = renderDateControl();
+  const modelControl = renderModelControl(popoverSteady);
+  const refreshControl = renderRefreshControl(popoverSteady);
+  const dateControl = renderDateControl(popoverSteady);
 
   const toolbar = document.createElement("div");
   toolbar.className = "toolbar";
@@ -366,7 +429,7 @@ function renderHeader(): HTMLElement {
   return header;
 }
 
-function renderModelControl(): HTMLElement {
+function renderModelControl(popoverSteady: boolean): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "dropdown-wrap model-wrap";
   const isOpen = openPopover === "model";
@@ -394,7 +457,7 @@ function renderModelControl(): HTMLElement {
 
   if (isOpen) {
     const menu = document.createElement("div");
-    menu.className = "popover menu model-menu";
+    menu.className = popoverSteady ? "popover menu model-menu is-steady" : "popover menu model-menu";
     menu.setAttribute("role", "listbox");
     menu.addEventListener("click", (event) => event.stopPropagation());
 
@@ -484,7 +547,7 @@ function modelMenuItem(
   return button;
 }
 
-function renderRefreshControl(): HTMLElement {
+function renderRefreshControl(popoverSteady: boolean): HTMLElement {
   const isOpen = openPopover === "refresh";
   const isManual = refreshSeconds === null;
 
@@ -530,7 +593,7 @@ function renderRefreshControl(): HTMLElement {
 
   if (isOpen) {
     const menu = document.createElement("div");
-    menu.className = "popover menu refresh-menu";
+    menu.className = popoverSteady ? "popover menu refresh-menu is-steady" : "popover menu refresh-menu";
     menu.setAttribute("role", "menu");
     menu.addEventListener("click", (event) => event.stopPropagation());
 
@@ -592,7 +655,7 @@ function refreshMenuItem(label: string, selected: boolean, onClick: () => void):
   return button;
 }
 
-function renderDateControl(): HTMLElement {
+function renderDateControl(popoverSteady: boolean): HTMLElement {
   const wrap = document.createElement("div");
   wrap.className = "dropdown-wrap date-wrap";
   const isOpen = openPopover === "date";
@@ -622,19 +685,40 @@ function renderDateControl(): HTMLElement {
   });
 
   wrap.append(button);
-  if (isOpen) wrap.append(renderDatePopover());
+  if (isOpen) wrap.append(renderDatePopover(popoverSteady));
   return wrap;
 }
 
-function renderDatePopover(): HTMLElement {
+function renderDatePopover(popoverSteady: boolean): HTMLElement {
   const popover = document.createElement("div");
-  popover.className = "popover date-popover";
+  popover.className = popoverSteady ? "popover date-popover is-steady" : "popover date-popover";
   popover.setAttribute("role", "dialog");
   popover.setAttribute("aria-label", "选择统计日期范围");
   popover.addEventListener("click", (event) => event.stopPropagation());
 
   const presets = document.createElement("div");
   presets.className = "presets";
+  presets.style.setProperty("--preset-count", String(DATE_PRESETS.length));
+
+  const presetIndex = DATE_PRESETS.findIndex((item) => item.id === draftFilter.preset);
+  const presetThumb = document.createElement("span");
+  presetThumb.className = "preset-thumb";
+  presetThumb.setAttribute("aria-hidden", "true");
+  if (presetIndex === -1) {
+    // Custom range: no preset is selected, so the knob sits this render out.
+    presetThumb.style.display = "none";
+    lastPresetIndex = null;
+  } else {
+    const fromIndex = popoverSteady && lastPresetIndex !== null ? lastPresetIndex : presetIndex;
+    if (fromIndex !== presetIndex) {
+      queueThumbFlip(presetThumb, "--preset-index", fromIndex, presetIndex);
+    } else {
+      presetThumb.style.setProperty("--preset-index", String(presetIndex));
+    }
+    lastPresetIndex = presetIndex;
+  }
+  presets.append(presetThumb);
+
   for (const preset of DATE_PRESETS) {
     const item = document.createElement("button");
     item.type = "button";
@@ -817,6 +901,7 @@ function renderCalendar(): HTMLElement {
   previous.innerHTML = ICON_PREV;
   previous.addEventListener("click", () => {
     if (!canGoPrev) return;
+    armMonthFlip(-1);
     calendarMonth = prevMonth;
     renderHeaderSection();
   });
@@ -829,6 +914,7 @@ function renderCalendar(): HTMLElement {
   next.innerHTML = ICON_NEXT;
   next.addEventListener("click", () => {
     if (!canGoNext) return;
+    armMonthFlip(1);
     calendarMonth = nextMonth;
     renderHeaderSection();
   });
@@ -927,7 +1013,12 @@ function renderCalendar(): HTMLElement {
   }
 
   days.addEventListener("mouseleave", () => updatePreview(null));
-  calendar.append(title, weekdays, days);
+  // The wrap is the month-roll viewport: it hosts the grid plus the outgoing
+  // ghost clone that applyPendingMonthFlip() overlays during a month flip.
+  const gridWrap = document.createElement("div");
+  gridWrap.className = "calendar-grid-wrap";
+  gridWrap.append(days);
+  calendar.append(title, weekdays, gridWrap);
   return calendar;
 }
 
@@ -971,13 +1062,14 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
 
   const tiles = document.createElement("div");
   tiles.className = "tiles";
-  for (const [label, amount] of [
-    ["新输入", counts.freshInput],
-    ["输出", counts.output],
-    ["缓存写入", counts.cacheWrite],
-    ["缓存命中", counts.cacheRead]
+  const cost = shownCost();
+  for (const [label, value] of [
+    ["新输入", formatWan(counts.freshInput)],
+    ["输出", formatWan(counts.output)],
+    ["总成本", cost.priced ? formatUsd(cost.amount) : "未定价"],
+    ["缓存命中", formatWan(counts.cacheRead)]
   ] as const) {
-    tiles.append(tile(label, formatWan(amount)));
+    tiles.append(tile(label, value));
   }
 
   const hit = document.createElement("section");
@@ -997,9 +1089,82 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   bar.append(fill);
   hit.append(label, bar);
 
+  const chart = document.createElement("section");
+  const chartSpec = buildChartSpec();
+  chart.className = chartSpec.kind === "heatmap" ? "usage-chart glass-card is-heatmap" : "usage-chart glass-card";
+  chart.append(createRefractLayer());
+  const chartTitle = document.createElement("h2");
+  chartTitle.textContent = chartSpec.title;
+  const canvas = document.createElement("div");
+  canvas.className = "usage-chart-canvas";
+  chart.append(chartTitle, canvas);
+
   if (banner) board.append(banner);
-  board.append(hero, tiles, hit);
+  board.append(hero, tiles, hit, chart);
   return board;
+}
+
+function buildChartSpec(): UsageChartSpec {
+  if (appliedFilter.preset === "all") {
+    const end = new Date();
+    end.setHours(0, 0, 0, 0);
+    const start = new Date(end);
+    start.setDate(start.getDate() - 364);
+    const points: Array<[string, number]> = [];
+    const cursor = new Date(start);
+    while (cursor <= end) {
+      const day = localDay(cursor);
+      points.push([day, dayTotal(day)]);
+      cursor.setDate(cursor.getDate() + 1);
+    }
+    return { kind: "heatmap", title: "近一年", start: localDay(start), end: localDay(end), points };
+  }
+
+  const { start, end } = resolvedRange(appliedFilter);
+  if (start === end) {
+    return {
+      kind: "line",
+      title: "每小时用量",
+      labels: Array.from({ length: 24 }, (_, hour) => String(hour)),
+      values: hourlyTotals()
+    };
+  }
+
+  const days = eachDay(start, end);
+  return {
+    kind: "line",
+    title: "每日用量",
+    labels: days.map(labelDay),
+    values: days.map(dayTotal)
+  };
+}
+
+function hourlyTotals(): number[] {
+  const totals = Array.from({ length: 24 }, () => 0);
+  for (const model of filteredModels(activeDays())) {
+    const hours = model.counts.hours;
+    if (!hours) continue;
+    for (let hour = 0; hour < 24; hour += 1) {
+      const bucket = hours[String(hour)];
+      if (bucket) totals[hour] += totalTokens(bucket);
+    }
+  }
+  return totals;
+}
+
+function dayTotal(day: string): number {
+  return filteredModels([day]).reduce((sum, model) => sum + totalTokens(model.counts), 0);
+}
+
+function eachDay(start: string, end: string): string[] {
+  const days: string[] = [];
+  const cursor = parseDay(start);
+  const last = parseDay(end);
+  while (cursor <= last) {
+    days.push(localDay(cursor));
+    cursor.setDate(cursor.getDate() + 1);
+  }
+  return days;
 }
 
 function renderStatusBanner(): HTMLElement | null {
@@ -1068,6 +1233,19 @@ function shownCounts(): TokenCounts {
   return productCounts({ id: "shown", name: "", status: "ready", models: filteredModels(activeDays()) });
 }
 
+function shownCost(): { amount: number; priced: boolean } {
+  const pricing = report?.pricing;
+  let amount = 0;
+  let priced = false;
+  for (const model of filteredModels(activeDays())) {
+    const price = findModelPrice(model.id, pricing);
+    if (!price) continue;
+    priced = true;
+    amount += modelCost(model.counts, price);
+  }
+  return { amount, priced };
+}
+
 function totalCounts(): TokenCounts {
   return productCounts({ id: "total", name: "", status: "ready", models: filteredModels(null) });
 }
@@ -1114,8 +1292,8 @@ function rangeDays(): string[] {
 function resolvedRange(filter: DateFilter): { start: string; end: string } {
   const today = localDay(new Date());
   if (filter.preset !== "custom" && filter.followNow) {
-    const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
-    const days = preset ? preset.days : 1;
+    const days = presetDays(filter.preset);
+    if (days === null) return { start: fullHistoryStart(), end: today };
     return { start: shiftDay(today, 1 - days), end: today };
   }
   const start = filter.start <= filter.end ? filter.start : filter.end;
@@ -1143,11 +1321,10 @@ function clampDay(day: string): string {
 function syncFilterBounds(filter: DateFilter): DateFilter {
   const today = localDay(new Date());
   if (filter.preset !== "custom" && filter.followNow) {
-    const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
-    const days = preset ? preset.days : 1;
+    const days = presetDays(filter.preset);
     return {
       preset: filter.preset,
-      start: clampDay(shiftDay(today, 1 - days)),
+      start: days === null ? fullHistoryStart() : clampDay(shiftDay(today, 1 - days)),
       end: today,
       followNow: true
     };
@@ -1166,11 +1343,25 @@ function todayFilter(): DateFilter {
   return { preset: "today", start: today, end: today, followNow: true };
 }
 
+function presetDays(preset: PresetId): number | null {
+  const found = DATE_PRESETS.find((item) => item.id === preset);
+  if (!found || !("days" in found)) return null;
+  return found.days;
+}
+
+function fullHistoryStart(): string {
+  return clampDay(report?.rangeStart ?? localDay(new Date()));
+}
+
 function presetFilter(preset: PresetId): DateFilter {
   const today = localDay(new Date());
-  const found = DATE_PRESETS.find((item) => item.id === preset);
-  const days = found ? found.days : 1;
-  return { preset, start: shiftDay(today, 1 - days), end: today, followNow: true };
+  const days = presetDays(preset);
+  return {
+    preset,
+    start: days === null ? fullHistoryStart() : shiftDay(today, 1 - days),
+    end: today,
+    followNow: true
+  };
 }
 
 function dateLabel(filter: DateFilter): string {

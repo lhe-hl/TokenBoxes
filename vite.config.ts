@@ -28,6 +28,7 @@ export default defineConfig({
     }
   ],
   root,
+  base: "./",
   server: {
     host: "127.0.0.1",
     port: 1212,

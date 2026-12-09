@@ -9,14 +9,39 @@
   },
   "scripts": {
     "dev": "concurrently -k -n vite,electron -c cyan,magenta \"vite\" \"wait-on http://127.0.0.1:1212 && electron .\"",
+    "build": "vite build",
+    "dist": "npm run build && electron-builder --win portable",
     "typecheck": "tsc --noEmit",
     "test": "node --test scripts/scan-usage.test.mjs"
+  },
+  "build": {
+    "appId": "local.tokenboxes.widget",
+    "productName": "TokenBoxes",
+    "directories": {
+      "output": "out"
+    },
+    "files": [
+      "electron/**",
+      "scripts/**",
+      "dist/renderer/**",
+      "package.json"
+    ],
+    "icon": "build/icon.png",
+    "win": {
+      "target": [
+        "portable"
+      ]
+    }
   },
   "devDependencies": {
     "concurrently": "^9.2.1",
     "electron": "^39.2.7",
+    "electron-builder": "^26.18.0",
     "typescript": "^5.9.3",
     "vite": "^7.3.1",
     "wait-on": "^9.0.3"
+  },
+  "dependencies": {
+    "echarts": "^6.1.0"
   }
 }

@@ -14,11 +14,12 @@ import {
   syncSqliteSource,
   totalCount
 } from "./usage-ledger.mjs";
+import { loadModelPricing } from "./model-pricing.mjs";
 
-const CLAUDE_PARSER_VERSION = 1;
-const CODEX_PARSER_VERSION = 1;
-const ANTIGRAVITY_PARSER_VERSION = 2;
-const ZCODE_PARSER_VERSION = 1;
+const CLAUDE_PARSER_VERSION = 2;
+const CODEX_PARSER_VERSION = 2;
+const ANTIGRAVITY_PARSER_VERSION = 3;
+const ZCODE_PARSER_VERSION = 2;
 
 export function localDay(time) {
   const date = new Date(time);
@@ -26,6 +27,12 @@ export function localDay(time) {
   const month = String(date.getMonth() + 1).padStart(2, "0");
   const day = String(date.getDate()).padStart(2, "0");
   return `${date.getFullYear()}-${month}-${day}`;
+}
+
+export function localHour(time) {
+  const date = new Date(time);
+  if (Number.isNaN(date.getTime())) return null;
+  return date.getHours();
 }
 
 function number(value) {
@@ -117,7 +124,8 @@ export function parseClaudeLines(lines, fileKey, rangeEnd) {
       continue;
     }
     if (record.type !== "assistant" || !record.message?.usage) continue;
-    const day = localDay(Date.parse(record.timestamp || ""));
+    const timestamp = Date.parse(record.timestamp || "");
+    const day = localDay(timestamp);
     if (!day || day > rangeEnd) continue;
     const usage = record.message.usage;
     const counts = {
@@ -130,7 +138,7 @@ export function parseClaudeLines(lines, fileKey, rangeEnd) {
     const key = `${record.message.id || record.timestamp}|${record.sessionId || fileKey}`;
     const side = record.isSidechain === true;
     const existing = seen.get(key);
-    const candidate = { day, model: record.message.model || "unknown", counts, side };
+    const candidate = { day, hour: localHour(timestamp), model: record.message.model || "unknown", counts, side };
     if (!existing) {
       seen.set(key, candidate);
       continue;
@@ -142,7 +150,7 @@ export function parseClaudeLines(lines, fileKey, rangeEnd) {
   }
   const days = {};
   for (const item of seen.values()) {
-    addDayModel(days, item.day, item.model, item.counts);
+    addDayModel(days, item.day, item.model, item.counts, item.hour);
   }
   return days;
 }
@@ -267,10 +275,11 @@ export function parseCodexLines(lines, rangeEnd) {
       delta = lastUsage;
     }
 
-    const day = localDay(Date.parse(record.timestamp || ""));
+    const timestamp = Date.parse(record.timestamp || "");
+    const day = localDay(timestamp);
     if (!delta || !day || day > rangeEnd) continue;
     const split = splitInclusiveInput(delta.input, delta.cached, delta.cacheWrite);
-    addDayModel(days, day, model, { ...split, output: delta.output });
+    addDayModel(days, day, model, { ...split, output: delta.output }, localHour(timestamp));
   }
 
   return days;
@@ -364,10 +373,11 @@ async function scanZcode(ledger, home, rangeEndMs) {
             number(row.cache_read_input_tokens),
             number(row.cache_creation_input_tokens)
           );
-          addDayModel(days, localDay(Number(row.started_at)), row.model_id || "unknown", {
+          const startedAt = Number(row.started_at);
+          addDayModel(days, localDay(startedAt), row.model_id || "unknown", {
             ...split,
             output: number(row.output_tokens)
-          });
+          }, localHour(startedAt));
         }
         return days;
       } finally {
@@ -570,7 +580,7 @@ function readAntigravityStep(days, data, modelNames, rangeEnd) {
     model ||
     modelNames[String(usage.modelId)] ||
     (usage.modelId ? `model-${usage.modelId}` : "unknown");
-  addDayModel(days, day, named, usage.counts);
+  addDayModel(days, day, named, usage.counts, localHour(time));
 }
 
 export function parseAntigravityUsage(blob) {
@@ -697,7 +707,8 @@ export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerP
 
   const products = results.map((item) => item.product);
   const rangeStart = earliestDayAcross(products, rangeEnd);
-  return { rangeStart, rangeEnd, products };
+  const pricing = await loadModelPricing(home);
+  return { rangeStart, rangeEnd, products, pricing };
 }
 
 const isDirectRun =

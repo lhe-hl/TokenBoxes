@@ -18,19 +18,39 @@ export function addCountsInto(target, counts) {
   target.cacheWrite += counts.cacheWrite || 0;
   target.output += counts.output || 0;
   target.requests += counts.requests || 0;
+  if (!counts.hours || typeof counts.hours !== "object") return;
+  const hours = target.hours ?? (target.hours = {});
+  for (const [hour, hourCounts] of Object.entries(counts.hours)) {
+    if (!hourCounts || typeof hourCounts !== "object") continue;
+    const current = hours[hour] ?? emptyCounts();
+    current.freshInput += hourCounts.freshInput || 0;
+    current.cacheRead += hourCounts.cacheRead || 0;
+    current.cacheWrite += hourCounts.cacheWrite || 0;
+    current.output += hourCounts.output || 0;
+    current.requests += hourCounts.requests || 0;
+    hours[hour] = current;
+  }
 }
 
-export function addDayModel(days, day, model, counts) {
+export function addDayModel(days, day, model, counts, hour = null) {
   if (!day || totalCount(counts) === 0) return;
   const models = days[day] ?? (days[day] = {});
   const current = models[model] ?? emptyCounts();
-  addCountsInto(current, {
+  const bucket = {
     freshInput: counts.freshInput || 0,
     cacheRead: counts.cacheRead || 0,
     cacheWrite: counts.cacheWrite || 0,
     output: counts.output || 0,
     requests: counts.requests ?? 1
-  });
+  };
+  addCountsInto(current, bucket);
+  if (Number.isInteger(hour) && hour >= 0 && hour <= 23) {
+    const hours = current.hours ?? (current.hours = {});
+    const key = String(hour);
+    const hourCounts = hours[key] ?? emptyCounts();
+    addCountsInto(hourCounts, bucket);
+    hours[key] = hourCounts;
+  }
   models[model] = current;
 }
 

@@ -21,6 +21,14 @@ import {
   syncSqliteSource
 } from "./usage-ledger.mjs";
 
+function expectDailyCounts(actual, expected, timestamp) {
+  const { hours, ...rest } = actual;
+  assert.deepEqual(rest, expected);
+  const hour = String(new Date(timestamp).getHours());
+  assert.equal(hours[hour].freshInput, expected.freshInput);
+  assert.equal(hours[hour].output, expected.output);
+}
+
 function encodeVarint(value) {
   let n = BigInt(value);
   const bytes = [];
@@ -122,20 +130,20 @@ test("parseCodexLines handles monotonic deltas, duplicate events, and session re
   ];
 
   const days = parseCodexLines(lines, "2026-12-09");
-  assert.deepEqual(days["2026-05-13"]["gpt-5.4"], {
+  expectDailyCounts(days["2026-05-13"]["gpt-5.4"], {
     freshInput: 1100,
     cacheRead: 1400,
     cacheWrite: 0,
     output: 350,
     requests: 2
-  });
-  assert.deepEqual(days["2026-05-14"]["gpt-5.4"], {
+  }, "2026-05-13T10:00:00.000Z");
+  expectDailyCounts(days["2026-05-14"]["gpt-5.4"], {
     freshInput: 400,
     cacheRead: 200,
     cacheWrite: 0,
     output: 80,
     requests: 1
-  });
+  }, "2026-05-14T08:00:00.000Z");
 });
 
 test("parseClaudeLines deduplicates streaming chunks and keeps full history", () => {
@@ -163,13 +171,13 @@ test("parseClaudeLines deduplicates streaming chunks and keeps full history", ()
   ];
 
   const days = parseClaudeLines(lines, "0:s1.jsonl", "2026-12-09");
-  assert.deepEqual(days["2026-06-01"]["claude-sonnet-4-6"], {
+  expectDailyCounts(days["2026-06-01"]["claude-sonnet-4-6"], {
     freshInput: 100,
     cacheRead: 500,
     cacheWrite: 50,
     output: 90,
     requests: 1
-  });
+  }, "2026-06-01T12:00:00.000Z");
 });
 
 test("syncFileSource caches unchanged files and archives deleted files without double counting", () => {
@@ -300,4 +308,17 @@ test("splitInclusiveInput and earliestDayAcross behave accurately", () => {
     "2026-12-09"
   );
   assert.equal(earliest, "2026-05-13");
+});
+
+test("addDayModel keeps daily totals and merges the same local hour", () => {
+  const days = {};
+  addDayModel(days, "2026-12-09", "glm-5.3", { freshInput: 10, cacheRead: 5, cacheWrite: 0, output: 2 }, 9);
+  addDayModel(days, "2026-12-09", "glm-5.3", { freshInput: 4, cacheRead: 1, cacheWrite: 0, output: 3 }, 9);
+  addDayModel(days, "2026-12-09", "glm-5.3", { freshInput: 7, cacheRead: 0, cacheWrite: 0, output: 1 }, 15);
+  const counts = days["2026-12-09"]["glm-5.3"];
+  assert.equal(counts.freshInput, 21);
+  assert.equal(counts.output, 6);
+  assert.equal(counts.hours["9"].freshInput, 14);
+  assert.equal(counts.hours["15"].freshInput, 7);
+  assert.equal(counts.hours["0"], undefined);
 });

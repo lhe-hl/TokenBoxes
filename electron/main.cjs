@@ -5,6 +5,13 @@ const DEV_URL = "http://127.0.0.1:1212";
 
 app.setAppUserModelId("local.tokenboxes.widget");
 
+// The scan runs inside the main process: spawning process.execPath would just
+// launch another app instance once packaged.
+ipcMain.handle("widget:week", async () => {
+  const { runScan } = await import("../scripts/scan-usage.mjs");
+  return runScan();
+});
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 980,
@@ -45,7 +52,11 @@ function createWindow() {
   window.webContents.on("did-fail-load", (_e, code, desc) => {
     console.error("did-fail-load:", code, desc);
   });
-  window.loadURL(DEV_URL);
+  if (app.isPackaged) {
+    window.loadFile(path.join(__dirname, "..", "dist", "renderer", "index.html"));
+  } else {
+    window.loadURL(DEV_URL);
+  }
 }
 
 app.whenReady().then(() => {

@@ -792,6 +792,11 @@ body {
   animation: popoverIn 130ms ease-out;
 }
 
+/* In-place refresh of an already-open popover: no entrance replay, no flicker. */
+.popover.is-steady {
+  animation: none;
+}
+
 .menu {
   padding: 6px;
 }
@@ -899,28 +904,47 @@ body {
 
 .date-popover {
   right: 0;
-  width: min(336px, calc(100vw - 44px));
+  width: min(400px, calc(100vw - 44px));
   padding: 14px;
 }
 
 .presets {
+  --preset-gap: 4px;
+  position: relative;
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
-  gap: 4px;
+  grid-template-columns: repeat(var(--preset-count, 5), minmax(0, 1fr));
+  gap: var(--preset-gap);
   padding: 3px;
   border-radius: 999px;
   background: var(--track-bg);
 }
 
-.preset {
+/* Sliding selection knob behind the preset pills; --preset-index set from main.ts. */
+.preset-thumb {
+  position: absolute;
+  top: 3px;
+  left: 3px;
+  width: calc((100% - (var(--preset-count, 5) - 1) * var(--preset-gap)) / var(--preset-count, 5));
   height: 29px;
-  padding: 0 6px;
+  border-radius: 999px;
+  background: var(--accent);
+  transform: translateX(calc(var(--preset-index, 0) * (100% + var(--preset-gap))));
+  transition: transform 240ms cubic-bezier(0.22, 0.9, 0.28, 1);
+  pointer-events: none;
+}
+
+.preset {
+  position: relative;
+  z-index: 1;
+  height: 29px;
+  padding: 0 2px;
   border: 0;
   border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
-  font-size: 12.5px;
+  font-size: 12px;
+  white-space: nowrap;
   font-weight: 550;
   cursor: pointer;
   transition: background-color 130ms ease, color 130ms ease;
@@ -932,7 +956,6 @@ body {
 }
 
 .preset.is-selected {
-  background: var(--accent);
   color: var(--accent-fg);
 }
 
@@ -1006,6 +1029,45 @@ body {
   column-gap: 0;
   text-align: center;
 }
+
+/* Month roll: the wrap clips the slide and hosts the outgoing ghost clone. */
+.calendar-grid-wrap {
+  position: relative;
+  overflow: clip;
+  overflow-clip-margin: 3px;
+}
+
+.calendar-grid-ghost {
+  position: absolute;
+  inset: 0;
+  margin: 0;
+  pointer-events: none;
+}
+
+@keyframes monthInNext {
+  from { transform: translateX(18px); opacity: 0.25; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes monthOutNext {
+  from { transform: translateX(0); opacity: 0.85; }
+  to { transform: translateX(-18px); opacity: 0; }
+}
+
+@keyframes monthInPrev {
+  from { transform: translateX(-18px); opacity: 0.25; }
+  to { transform: translateX(0); opacity: 1; }
+}
+
+@keyframes monthOutPrev {
+  from { transform: translateX(0); opacity: 0.85; }
+  to { transform: translateX(18px); opacity: 0; }
+}
+
+.calendar-grid.is-month-in-next { animation: monthInNext 240ms cubic-bezier(0.22, 0.9, 0.28, 1); }
+.calendar-grid.is-month-in-prev { animation: monthInPrev 240ms cubic-bezier(0.22, 0.9, 0.28, 1); }
+.calendar-grid-ghost.is-month-out-next { animation: monthOutNext 240ms cubic-bezier(0.22, 0.9, 0.28, 1); }
+.calendar-grid-ghost.is-month-out-prev { animation: monthOutPrev 240ms cubic-bezier(0.22, 0.9, 0.28, 1); }
 
 .calendar-empty {
   height: 29px;
@@ -1409,6 +1471,28 @@ body {
   margin-top: 12px;
   padding: 16px 20px 18px;
   border-radius: 18px;
+}
+
+.usage-chart {
+  margin-top: 12px;
+  padding: 14px 16px 8px;
+  border-radius: 18px;
+}
+
+.usage-chart h2 {
+  margin: 0;
+  color: var(--text-secondary);
+  font-size: 13px;
+  font-weight: 550;
+}
+
+.usage-chart-canvas {
+  width: 100%;
+  height: 260px;
+}
+
+.usage-chart.is-heatmap .usage-chart-canvas {
+  height: 210px;
 }
 
 .hit-label {
