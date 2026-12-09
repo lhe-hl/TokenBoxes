@@ -1,0 +1,303 @@
+import assert from "node:assert/strict";
+import fs from "node:fs";
+import os from "node:os";
+import path from "node:path";
+import test from "node:test";
+import {
+  earliestDayAcross,
+  parseAntigravityUsage,
+  parseClaudeLines,
+  parseCodexLines,
+  splitInclusiveInput
+} from "./scan-usage.mjs";
+import {
+  addDayModel,
+  emptyLedger,
+  ensureFileSourceLedger,
+  ensureSqliteSourceLedger,
+  loadLedger,
+  saveLedgerAtomic,
+  syncFileSource,
+  syncSqliteSource
+} from "./usage-ledger.mjs";
+
+function encodeVarint(value) {
+  let n = BigInt(value);
+  const bytes = [];
+  do {
+    let byte = Number(n & 0x7fn);
+    n >>= 7n;
+    if (n > 0n) byte |= 0x80;
+    bytes.push(byte);
+  } while (n > 0n);
+  return Buffer.from(bytes);
+}
+
+function encodeVarintField(fieldNumber, value) {
+  return Buffer.concat([encodeVarint((BigInt(fieldNumber) << 3n) | 0n), encodeVarint(value)]);
+}
+
+test("parseAntigravityUsage includes reasoning tokens in output", () => {
+  const blob = Buffer.concat([
+    encodeVarintField(1, 42),
+    encodeVarintField(2, 2790),
+    encodeVarintField(3, 4542),
+    encodeVarintField(4, 120),
+    encodeVarintField(5, 44875),
+    encodeVarintField(9, 4405),
+    encodeVarintField(10, 137)
+  ]);
+
+  const parsed = parseAntigravityUsage(blob);
+  assert.equal(parsed.modelId, 42);
+  assert.deepEqual(parsed.counts, {
+    freshInput: 2790,
+    cacheRead: 44875,
+    cacheWrite: 120,
+    output: 4542
+  });
+});
+
+test("parseAntigravityUsage sums visible + reasoning when totalOutput is smaller", () => {
+  const blob = Buffer.concat([
+    encodeVarintField(2, 100),
+    encodeVarintField(3, 50),
+    encodeVarintField(9, 300),
+    encodeVarintField(10, 120)
+  ]);
+  const parsed = parseAntigravityUsage(blob);
+  assert.equal(parsed.counts.output, 420);
+});
+
+test("parseCodexLines handles monotonic deltas, duplicate events, and session reset", () => {
+  const lines = [
+    JSON.stringify({ type: "turn_context", payload: { model: "gpt-5.4" } }),
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-05-13T10:00:00.000Z",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 },
+          last_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 }
+        }
+      }
+    }),
+    // Duplicate snapshot should not double count
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-05-13T10:00:01.000Z",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 },
+          last_token_usage: { input_tokens: 1000, cached_input_tokens: 400, output_tokens: 100 }
+        }
+      }
+    }),
+    // Monotonic advance where last_token_usage is smaller than real total delta (missed intermediate event)
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-05-13T10:05:00.000Z",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 2500, cached_input_tokens: 1400, output_tokens: 350 },
+          last_token_usage: { input_tokens: 500, cached_input_tokens: 400, output_tokens: 50 }
+        }
+      }
+    }),
+    // Session counter reset
+    JSON.stringify({
+      type: "event_msg",
+      timestamp: "2026-05-14T08:00:00.000Z",
+      payload: {
+        type: "token_count",
+        info: {
+          total_token_usage: { input_tokens: 600, cached_input_tokens: 200, output_tokens: 80 },
+          last_token_usage: { input_tokens: 600, cached_input_tokens: 200, output_tokens: 80 }
+        }
+      }
+    })
+  ];
+
+  const days = parseCodexLines(lines, "2026-12-09");
+  assert.deepEqual(days["2026-05-13"]["gpt-5.4"], {
+    freshInput: 1100,
+    cacheRead: 1400,
+    cacheWrite: 0,
+    output: 350,
+    requests: 2
+  });
+  assert.deepEqual(days["2026-05-14"]["gpt-5.4"], {
+    freshInput: 400,
+    cacheRead: 200,
+    cacheWrite: 0,
+    output: 80,
+    requests: 1
+  });
+});
+
+test("parseClaudeLines deduplicates streaming chunks and keeps full history", () => {
+  const lines = [
+    JSON.stringify({
+      type: "assistant",
+      timestamp: "2026-06-01T12:00:00.000Z",
+      sessionId: "s1",
+      message: {
+        id: "m1",
+        model: "claude-sonnet-4-6",
+        usage: { input_tokens: 100, cache_read_input_tokens: 500, cache_creation_input_tokens: 50, output_tokens: 20 }
+      }
+    }),
+    JSON.stringify({
+      type: "assistant",
+      timestamp: "2026-06-01T12:00:01.000Z",
+      sessionId: "s1",
+      message: {
+        id: "m1",
+        model: "claude-sonnet-4-6",
+        usage: { input_tokens: 100, cache_read_input_tokens: 500, cache_creation_input_tokens: 50, output_tokens: 90 }
+      }
+    })
+  ];
+
+  const days = parseClaudeLines(lines, "0:s1.jsonl", "2026-12-09");
+  assert.deepEqual(days["2026-06-01"]["claude-sonnet-4-6"], {
+    freshInput: 100,
+    cacheRead: 500,
+    cacheWrite: 50,
+    output: 90,
+    requests: 1
+  });
+});
+
+test("syncFileSource caches unchanged files and archives deleted files without double counting", () => {
+  const ledger = emptyLedger();
+  const sourceLedger = ensureFileSourceLedger(ledger, "claude");
+  let parseCalls = 0;
+
+  const current1 = new Map([
+    ["0:a.jsonl", { fullPath: "/a.jsonl", mtimeMs: 1000, size: 500 }],
+    ["0:b.jsonl", { fullPath: "/b.jsonl", mtimeMs: 2000, size: 800 }]
+  ]);
+
+  const parseFile = (fullPath) => {
+    parseCalls += 1;
+    const days = {};
+    if (fullPath === "/a.jsonl") {
+      addDayModel(days, "2026-10-01", "claude-sonnet", { freshInput: 100, cacheRead: 200, cacheWrite: 0, output: 50 });
+    } else {
+      addDayModel(days, "2026-12-09", "claude-sonnet", { freshInput: 300, cacheRead: 400, cacheWrite: 0, output: 150 });
+    }
+    return { days };
+  };
+
+  // Initial scan parses both files
+  const first = syncFileSource({ sourceLedger, parserVersion: 1, currentFiles: current1, parseFile });
+  assert.equal(parseCalls, 2);
+  assert.equal(first.changed, true);
+  assert.equal(first.days["2026-10-01"]["claude-sonnet"].freshInput, 100);
+  assert.equal(first.days["2026-12-09"]["claude-sonnet"].freshInput, 300);
+
+  // Second scan with identical mtime/size hits cache (0 parses)
+  const second = syncFileSource({ sourceLedger, parserVersion: 1, currentFiles: current1, parseFile });
+  assert.equal(parseCalls, 2);
+  assert.equal(second.changed, false);
+
+  // Old log a.jsonl deleted (simulating 30-day cleanup): history is archived, no double count
+  const current2 = new Map([
+    ["0:b.jsonl", { fullPath: "/b.jsonl", mtimeMs: 2000, size: 800 }]
+  ]);
+  const third = syncFileSource({ sourceLedger, parserVersion: 1, currentFiles: current2, parseFile });
+  assert.equal(parseCalls, 2);
+  assert.equal(third.changed, true);
+  assert.equal(third.hasArchived, true);
+  assert.equal(third.days["2026-10-01"]["claude-sonnet"].freshInput, 100);
+  assert.equal(third.days["2026-12-09"]["claude-sonnet"].freshInput, 300);
+
+  // Fourth scan keeps exact archived total without duplicating
+  const fourth = syncFileSource({ sourceLedger, parserVersion: 1, currentFiles: current2, parseFile });
+  assert.equal(fourth.changed, false);
+  assert.equal(fourth.days["2026-10-01"]["claude-sonnet"].freshInput, 100);
+  assert.equal(fourth.days["2026-12-09"]["claude-sonnet"].freshInput, 300);
+});
+
+test("syncSqliteSource caches unchanged DB and archives deleted DB history", async () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-sqlite-"));
+  const dbFile = path.join(dir, "db.sqlite");
+  try {
+    fs.writeFileSync(dbFile, "stub-db");
+    const ledger = emptyLedger();
+    const sourceLedger = ensureSqliteSourceLedger(ledger, "zcode");
+    let queryCount = 0;
+
+    const readAllDays = () => {
+      queryCount += 1;
+      const days = {};
+      addDayModel(days, "2026-10-16", "glm-4.6", { freshInput: 50, cacheRead: 950, cacheWrite: 0, output: 40 });
+      return days;
+    };
+
+    const first = await syncSqliteSource({ sourceLedger, parserVersion: 1, dbFile, readAllDays });
+    assert.equal(queryCount, 1);
+    assert.equal(first.sourcePresent, true);
+    assert.equal(first.days["2026-10-16"]["glm-4.6"].cacheRead, 950);
+
+    // Unchanged file skips SQLite query
+    const second = await syncSqliteSource({ sourceLedger, parserVersion: 1, dbFile, readAllDays });
+    assert.equal(queryCount, 1);
+    assert.equal(second.changed, false);
+
+    // Delete DB: history migrates to archivedDays
+    fs.unlinkSync(dbFile);
+    const third = await syncSqliteSource({ sourceLedger, parserVersion: 1, dbFile, readAllDays });
+    assert.equal(third.sourcePresent, false);
+    assert.equal(third.hasArchived, true);
+    assert.equal(third.days["2026-10-16"]["glm-4.6"].cacheRead, 950);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("ledger atomic save/load and corrupt recovery work safely", () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-ledger-"));
+  const filePath = path.join(dir, "nested", "usage-ledger.json");
+  try {
+    const ledger = emptyLedger();
+    const claude = ensureFileSourceLedger(ledger, "claude");
+    addDayModel(claude.archivedDays, "2026-05-01", "claude-haiku", {
+      freshInput: 10,
+      cacheRead: 20,
+      cacheWrite: 5,
+      output: 15
+    });
+    saveLedgerAtomic(filePath, ledger);
+
+    const loaded = loadLedger(filePath);
+    assert.equal(loaded.sources.claude.archivedDays["2026-05-01"]["claude-haiku"].output, 15);
+
+    // Corrupt file recovers gracefully to empty ledger
+    fs.writeFileSync(filePath, "{broken json", "utf8");
+    const recovered = loadLedger(filePath);
+    assert.deepEqual(recovered.sources, {});
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
+test("splitInclusiveInput and earliestDayAcross behave accurately", () => {
+  assert.deepEqual(splitInclusiveInput(27879, 27776, 0), {
+    freshInput: 103,
+    cacheRead: 27776,
+    cacheWrite: 0
+  });
+  const earliest = earliestDayAcross(
+    [
+      { days: { "2026-11-10": [] } },
+      { days: { "2026-05-13": [], "2026-10-22": [] } }
+    ],
+    "2026-12-09"
+  );
+  assert.equal(earliest, "2026-05-13");
+});

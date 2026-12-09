@@ -858,8 +858,17 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   main.append(kicker, line);
   const side = document.createElement("div");
   side.className = "side-stats";
-  side.append(stat("总计", formatWan(totalTokens(total))));
+  side.append(stat("全部累计", formatWan(totalTokens(total))));
+  if (sourceId !== "all" || modelId !== "all") {
+    const earliest = scopedEarliestDay();
+    const sideMeta = document.createElement("span");
+    sideMeta.className = "side-meta";
+    sideMeta.textContent = earliest ? `${labelDay(earliest)} 至今` : "暂无本地记录";
+    side.append(sideMeta);
+  }
   hero.append(main, side);
+
+  const banner = renderStatusBanner();
 
   const tiles = document.createElement("div");
   tiles.className = "tiles";
@@ -888,8 +897,53 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   bar.append(fill);
   hit.append(label, bar);
 
+  if (banner) board.append(banner);
   board.append(hero, tiles, hit);
   return board;
+}
+
+function renderStatusBanner(): HTMLElement | null {
+  if (!report) return null;
+  if (sourceId !== "all") {
+    const product = report.products.find((item) => item.id === sourceId);
+    if (!product) return null;
+    if (product.status === "error") {
+      return statusBanner(product.errorMessage || `${product.name} 本地记录读取失败`, true);
+    }
+    if (product.status === "missing") {
+      return statusBanner(`未检测到 ${product.name} 的本地记录目录`, false);
+    }
+    if (product.sourcePresent === false) {
+      return statusBanner(`${product.name} 原日志目录不存在，当前展示本地归档历史`, false);
+    }
+    return null;
+  }
+
+  const failed = report.products.filter((item) => item.status === "error");
+  if (failed.length === 0) return null;
+  const detail = failed.map((item) => item.errorMessage ? `${item.name}（${item.errorMessage}）` : item.name).join("、");
+  return statusBanner(`部分来源读取失败：${detail}`, true);
+}
+
+function statusBanner(text: string, isError: boolean): HTMLElement {
+  const banner = document.createElement("p");
+  banner.className = isError ? "status-banner is-error" : "status-banner";
+  banner.textContent = text;
+  return banner;
+}
+
+function scopedEarliestDay(): string | null {
+  let earliest: string | null = null;
+  for (const product of scopedProducts()) {
+    for (const [day, models] of Object.entries(product.days)) {
+      const matched = modelId === "all"
+        ? models.length > 0
+        : models.some((item) => item.id === modelId);
+      if (!matched) continue;
+      if (earliest === null || day < earliest) earliest = day;
+    }
+  }
+  return earliest;
 }
 
 function stat(label: string, value: string): HTMLElement {
@@ -1087,7 +1141,9 @@ function localDay(date: Date): string {
 }
 
 function labelDay(day: string): string {
-  const [, month, date] = day.split("-");
+  const [year, month, date] = day.split("-");
+  const currentYear = String(new Date().getFullYear());
+  if (year && year !== currentYear) return `${year}/${Number(month)}/${Number(date)}`;
   return `${Number(month)}/${Number(date)}`;
 }
 
