@@ -123,6 +123,7 @@ systemDarkQuery.addEventListener("change", (event) => {
   }
   applyTheme(event.matches ? "dark" : "light", false);
   renderHeaderSection();
+  if (report) renderBoardSection();
 });
 
 function createRefractLayer(): HTMLSpanElement {
@@ -161,6 +162,22 @@ const headerSlot = document.createElement("div");
 headerSlot.className = "header-slot";
 const boardSlot = document.createElement("div");
 boardSlot.className = "board-slot";
+boardSlot.addEventListener("pointermove", (event) => {
+  if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
+  const surface = event.target.closest<HTMLElement>(".glass-card");
+  if (!surface) return;
+  const rect = surface.getBoundingClientRect();
+  surface.style.setProperty("--light-x", (event.clientX - rect.left) + "px");
+  surface.style.setProperty("--light-y", (event.clientY - rect.top) + "px");
+  surface.classList.add("is-lit");
+});
+boardSlot.addEventListener("pointerout", (event) => {
+  if (!(event.target instanceof Element)) return;
+  const surface = event.target.closest(".glass-card");
+  if (surface && !(event.relatedTarget instanceof Node && surface.contains(event.relatedTarget))) {
+    surface.classList.remove("is-lit");
+  }
+});
 card.append(headerSlot, boardSlot);
 app.append(card);
 
@@ -1098,6 +1115,30 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   const canvas = document.createElement("div");
   canvas.className = "usage-chart-canvas";
   chart.append(chartTitle, canvas);
+  if (chartSpec.kind === "heatmap") {
+    const legend = document.createElement("div");
+    legend.className = "heatmap-legend";
+    legend.title = "青蓝色按当前视图有用量日期的四分位分级";
+    legend.setAttribute("aria-label", "每日用量分级，0 表示无用量，青蓝色由浅到深表示低到高");
+    const zeroLabel = document.createElement("span");
+    zeroLabel.textContent = "0";
+    const lowLabel = document.createElement("span");
+    lowLabel.textContent = "低";
+    const highLabel = document.createElement("span");
+    highLabel.textContent = "高";
+    const zero = document.createElement("i");
+    zero.className = "heatmap-swatch";
+    zero.style.background = "var(--heat-0)";
+    legend.append(zeroLabel, zero, lowLabel);
+    for (let level = 1; level <= 4; level += 1) {
+      const swatch = document.createElement("i");
+      swatch.className = "heatmap-swatch";
+      swatch.style.background = `var(--heat-${level})`;
+      legend.append(swatch);
+    }
+    legend.append(highLabel);
+    chart.append(legend);
+  }
 
   if (banner) board.append(banner);
   board.append(hero, tiles, hit, chart);
