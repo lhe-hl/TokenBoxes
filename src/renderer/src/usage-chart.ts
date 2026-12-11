@@ -1,5 +1,5 @@
 import * as echarts from "echarts/dist/echarts.esm.min.js";
-import { formatWan } from "./tokens";
+import { formatExact, formatWan } from "./tokens";
 
 export type UsageChartSpec =
   | { kind: "line"; title: string; labels: string[]; values: number[] }
@@ -10,19 +10,27 @@ const HEATMAP_ROWS = 7;
 
 export function mountUsageChart(host: HTMLElement, spec: UsageChartSpec): () => void {
   const chart = echarts.init(host, undefined, { renderer: "canvas" });
+  let resizeFrame = 0;
   const paint = () => {
     if (spec.kind === "heatmap") {
       const cell = squareCell(host);
       host.style.height = `${28 + cell * HEATMAP_ROWS + 16}px`;
     }
-    chart.setOption(chartOption(spec, host), true);
     chart.resize();
+    chart.setOption({
+      textStyle: { fontFamily: getComputedStyle(host).fontFamily },
+      ...chartOption(spec, host)
+    }, true);
   };
   paint();
-  const observer = new ResizeObserver(() => paint());
+  const observer = new ResizeObserver(() => {
+    cancelAnimationFrame(resizeFrame);
+    resizeFrame = requestAnimationFrame(paint);
+  });
   observer.observe(host);
   return () => {
     observer.disconnect();
+    cancelAnimationFrame(resizeFrame);
     chart.dispose();
   };
 }
@@ -32,9 +40,7 @@ function chartOption(spec: UsageChartSpec, host: HTMLElement) {
   const text = dark ? "rgba(255,255,255,0.72)" : "rgba(17,24,39,0.62)";
   const line = dark ? "#7dd3fc" : "#111827";
   const split = dark ? "rgba(255,255,255,0.08)" : "rgba(15,23,42,0.08)";
-  const low = dark ? "#1e293b" : "#e7eef8";
-  const high = dark ? "#7dd3fc" : "#111827";
-  if (spec.kind === "heatmap") return heatmapOption(spec, text, low, high, squareCell(host));
+  if (spec.kind === "heatmap") return heatmapOption(spec, text, host);
   return lineOption(spec, text, line, split);
 }
 
@@ -88,27 +94,27 @@ function lineOption(
 function heatmapOption(
   spec: Extract<UsageChartSpec, { kind: "heatmap" }>,
   text: string,
-  low: string,
-  high: string,
-  cell: number
+  host: HTMLElement
 ) {
-  const max = spec.points.reduce((peak, point) => Math.max(peak, point[1]), 0);
+  const cell = squareCell(host);
+  const style = getComputedStyle(host);
+  const colors = Array.from({ length: 5 }, (_, i) => style.getPropertyValue(`--heat-${i}`).trim());
+  const positive = spec.points.map(([, value]) => value).filter(value => value > 0).sort((a, b) => a - b);
+  const quartiles = [0.25, 0.5, 0.75].map(q => positive[Math.ceil(q * positive.length) - 1]);
+  const data = spec.points.map(point => {
+    const level = point[1] === 0 ? 0 : 1 + quartiles.filter(cutoff => point[1] > cutoff).length;
+    return { value: point, itemStyle: { color: colors[level] } };
+  });
   return {
-    animationDuration: 280,
+    animation: false,
     backgroundColor: "transparent",
     tooltip: {
       confine: true,
       formatter: (item: { value?: [string, number] }) => {
         const value = item.value;
         if (!value) return "";
-        return `${value[0]}<br/>${formatWan(value[1])}`;
+        return `${value[0]}<br/>${formatExact(value[1])} Tokens`;
       }
-    },
-    visualMap: {
-      min: 0,
-      max: Math.max(max, 1),
-      show: false,
-      inRange: { color: [low, high] }
     },
     calendar: {
       range: [spec.start, spec.end],
@@ -116,16 +122,20 @@ function heatmapOption(
       top: 28,
       left: 36,
       splitLine: { show: false },
-      itemStyle: { borderWidth: 3, borderColor: "transparent", borderRadius: 3 },
+      itemStyle: { color: "transparent", borderWidth: 0 },
       yearLabel: { show: false },
       dayLabel: { color: text, fontSize: 11, firstDay: 0, nameMap: ["日", "一", "二", "三", "四", "五", "六"] },
       monthLabel: { color: text, fontSize: 11, nameMap: "ZH" }
     },
     series: [
       {
-        type: "heatmap",
+        type: "scatter",
         coordinateSystem: "calendar",
-        data: spec.points
+        symbol: "roundRect",
+        symbolSize: cell - 2,
+        itemStyle: { opacity: 1 },
+        emphasis: { scale: false },
+        data
       }
     ]
   };
