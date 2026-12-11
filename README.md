@@ -35,7 +35,7 @@
 
 **为什么有四种输入**：各家的 `input_tokens` 都把缓存部分算在内，直接求和会重复计费口径。TokenBoxes 把它拆成三块——`新输入`（真正发给模型的）、`缓存命中`（读缓存的）、`缓存写入`（写缓存的），`真实消耗 = 新输入 + 缓存写入 + 缓存命中 + 输出`，缓存命中率 = 缓存命中 ÷ 全部输入。
 
-**成本怎么算的**：读取 CC Switch 的模型定价表（`~/.cc-switch/cc-switch.db`），按各模型的每百万 token 单价估算；没配定价的模型显示「未定价」。
+**成本怎么算的**：定价参考各模型官方公布的每百万 token 单价；没配定价的模型显示「未定价」。
 
 ## 🔒 隐私
 
@@ -48,6 +48,22 @@
 到 [Releases](https://github.com/lhe-hl/TokenBoxes/releases) 下载最新版便携 exe（如 `TokenBoxes-0.1.1.exe`），**双击即可运行**，无需安装、不写注册表。
 
 > 首次运行时 Windows SmartScreen 可能提示「已保护你的电脑」——这是无代码签名应用的正常现象，点「更多信息 → 仍要运行」即可。介意的话可以自行校验后使用。
+
+## 🤖 让你的 AI 助手一键部署
+
+不想手动下载？把下面这句话直接发给你的 AI 助手（豆包、DeepSeek、通义、Cursor、Claude Code、Codex 等均可），它就能帮你完成下载、运行甚至开发调试：
+
+```
+帮我部署 TokenBoxes：从 https://github.com/lhe-hl/TokenBoxes/releases 下载最新的便携版
+exe 并运行；如果你有命令行权限，也可以 clone 该仓库到本地后 npm install && npm run dev 启动开发版。
+仓库 README 里有完整的开发与打包说明（npm run dist 可自行打包便携 exe）。
+```
+
+有命令行权限的 Agent（如 CLI 编程助手）也可以直接一条命令拉起开发版：
+
+```bash
+git clone https://github.com/lhe-hl/TokenBoxes.git && cd TokenBoxes && npm install && npm run dev
+```
 
 ## 🧰 本地开发
 
@@ -84,7 +100,7 @@ electron/        主进程与 preload（窗口、IPC 数据通道）
 scripts/         扫描与账本（纯 Node，可独立测试）
   scan-usage.mjs       四来源扫描与解析（含 protobuf 手解码）
   usage-ledger.mjs     增量账本：缓存、归档、原子写入
-  model-pricing.mjs    CC Switch 定价表读取
+  model-pricing.mjs    模型定价读取（官方单价）
 src/renderer/    渲染层（原生 TS + DOM，无框架）
   main.ts              界面渲染与交互状态
   usage-chart.ts       ECharts 折线 / 热力图
@@ -111,4 +127,4 @@ docs/            README 截图
 窗口材质（亚克力）和各来源日志路径目前都按 Windows 设计，暂无跨平台计划。
 
 **成本数字和官方账单对不上？**
-估算基于本地日志和 CC Switch 的定价表，缓存折扣口径可能与各平台账单略有出入，仅供参考。
+估算基于本地日志与各模型官方公布的单价，缓存折扣口径可能与平台账单略有出入，仅供参考。
