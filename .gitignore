@@ -4,3 +4,4 @@ out/
 *.log
 .netlify
 .zcode/
+history-exe/

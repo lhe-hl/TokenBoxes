@@ -1,4 +1,6 @@
 import antigravityIconUrl from "./assets/icons/antigravity.svg";
+import deepseekIconUrl from "./assets/icons/deepseek.svg";
+import workbuddyIconUrl from "./assets/icons/workbuddy.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
 import { mountUsageChart, type UsageChartSpec } from "./usage-chart";
 import {
@@ -63,6 +65,16 @@ const SOURCES = [
     id: "zcode",
     label: "Zcode",
     iconHtml: `<img class="source-icon source-icon-zcode" src="${zcodeIconUrl}" alt="" draggable="false" />`
+  },
+  {
+    id: "dsh",
+    label: "DeepSeek Harness",
+    iconHtml: `<img class="source-icon" src="${deepseekIconUrl}" alt="" draggable="false" />`
+  },
+  {
+    id: "workbuddy",
+    label: "WorkBuddy",
+    iconHtml: `<img class="source-icon" src="${workbuddyIconUrl}" alt="" draggable="false" />`
   }
 ] as const;
 

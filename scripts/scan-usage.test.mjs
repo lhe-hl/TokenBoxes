@@ -3,11 +3,17 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import test from "node:test";
+import zlib from "node:zlib";
+import { loadModelPricing } from "./model-pricing.mjs";
 import {
+  chooseDshSessionFiles,
+  decompressDshLog,
   earliestDayAcross,
   parseAntigravityUsage,
   parseClaudeLines,
   parseCodexLines,
+  parseDshLines,
+  parseWorkbuddyLines,
   splitInclusiveInput
 } from "./scan-usage.mjs";
 import {
@@ -310,6 +316,23 @@ test("splitInclusiveInput and earliestDayAcross behave accurately", () => {
   assert.equal(earliest, "2026-05-13");
 });
 
+test("loadModelPricing reads the bundled price table", async () => {
+  const pricing = await loadModelPricing();
+  assert.equal(Object.keys(pricing).length, 246);
+  assert.deepEqual(pricing["longcat-2.5"], {
+    inputPerMillion: 0.3,
+    outputPerMillion: 1.2,
+    cacheReadPerMillion: 0.006,
+    cacheWritePerMillion: 0
+  });
+  assert.deepEqual(pricing["deepseek-flash"], {
+    inputPerMillion: 0.3,
+    outputPerMillion: 1.2,
+    cacheReadPerMillion: 0.006,
+    cacheWritePerMillion: 0
+  });
+});
+
 test("addDayModel keeps daily totals and merges the same local hour", () => {
   const days = {};
   addDayModel(days, "2026-12-09", "glm-5.3", { freshInput: 10, cacheRead: 5, cacheWrite: 0, output: 2 }, 9);
@@ -321,4 +344,136 @@ test("addDayModel keeps daily totals and merges the same local hour", () => {
   assert.equal(counts.hours["9"].freshInput, 14);
   assert.equal(counts.hours["15"].freshInput, 7);
   assert.equal(counts.hours["0"], undefined);
+});
+
+const dshStamp = new Date(2026, 11, 9, 15, 4).getTime();
+
+function dshMessage(id, tokens) {
+  return JSON.stringify({
+    type: "assistant/message",
+    time: dshStamp,
+    data: {
+      message: {
+        id,
+        source: { kind: "model", provider: "deepseek-account", model: "deepseek-flash" }
+      },
+      usage: {
+        inputTokens: tokens.input,
+        outputTokens: tokens.output,
+        cacheReadTokens: tokens.cacheRead,
+        cacheWriteTokens: tokens.cacheWrite ?? 0
+      }
+    }
+  });
+}
+
+test("parseDshLines counts assistant messages and compaction, once per id", () => {
+  const lines = [
+    dshMessage("m1", { input: 10, output: 4, cacheRead: 100, cacheWrite: 0 }),
+    dshMessage("m1", { input: 30, output: 8, cacheRead: 200, cacheWrite: 5 }),
+    JSON.stringify({
+      type: "assistant/message",
+      time: dshStamp,
+      data: { message: { id: "empty" }, usage: { inputTokens: 0, outputTokens: 0 } }
+    }),
+    JSON.stringify({
+      type: "compaction/summary",
+      time: dshStamp,
+      data: {
+        compactionId: "compact-1",
+        model: "deepseek-flash",
+        usage: { inputTokens: 40, outputTokens: 6, cacheReadTokens: 10, cacheWriteTokens: 0 }
+      }
+    }),
+    JSON.stringify({ type: "user/message", time: dshStamp, data: { usage: { inputTokens: 999 } } })
+  ];
+  const days = parseDshLines(lines, "2026-12-09");
+  expectDailyCounts(
+    days["2026-12-09"]["deepseek-flash"],
+    { freshInput: 70, cacheRead: 210, cacheWrite: 5, output: 14, requests: 2 },
+    dshStamp
+  );
+});
+
+test("decompressDshLog joins complete zstd frames and leaves a torn tail", () => {
+  const line = `${dshMessage("m2", { input: 3, output: 1, cacheRead: 2 })}\n`;
+  const frame = zlib.zstdCompressSync(Buffer.from(line));
+  const joined = decompressDshLog(Buffer.concat([frame, frame]));
+  assert.equal(joined, line + line);
+  const torn = decompressDshLog(Buffer.concat([frame, Buffer.from([0x28, 0xb5, 0x2f, 0xfd, 1, 2])]));
+  assert.equal(torn, line);
+  const days = parseDshLines(joined.split("\n"), "2026-12-09");
+  assert.equal(days["2026-12-09"]["deepseek-flash"].freshInput, 3);
+});
+
+test("chooseDshSessionFiles keeps the highest session version in each directory", () => {
+  const files = new Map([
+    ["low", { fullPath: path.join("sess", "session.v1.jsonl"), mtimeMs: 1, size: 10 }],
+    ["mid", { fullPath: path.join("sess", "session.v2.jsonl"), mtimeMs: 1, size: 40 }],
+    ["high", { fullPath: path.join("sess", "session.v4.jsonl.zstd"), mtimeMs: 1, size: 20 }],
+    ["other", { fullPath: path.join("other", "session.v1.jsonl"), mtimeMs: 1, size: 5 }]
+  ]);
+  assert.deepEqual([...chooseDshSessionFiles(files).keys()].sort(), ["high", "other"]);
+});
+
+test("parseWorkbuddyLines counts messages and function calls, and ignores credit", () => {
+  const stamp = new Date(2026, 11, 9, 16, 8).getTime();
+  const lines = [
+    JSON.stringify({
+      id: "u1",
+      timestamp: stamp,
+      type: "message",
+      role: "user",
+      providerData: { rawUsage: { prompt_tokens: 999, completion_tokens: 1 } }
+    }),
+    JSON.stringify({
+      id: "c0",
+      timestamp: stamp,
+      type: "function_call",
+      providerData: { model: "glm-test" }
+    }),
+    JSON.stringify({
+      id: "a1",
+      timestamp: stamp,
+      type: "message",
+      role: "assistant",
+      providerData: {
+        model: "glm-test",
+        rawUsage: {
+          prompt_tokens: 1200,
+          completion_tokens: 34,
+          prompt_cache_hit_tokens: 1000,
+          cached_tokens: 1000,
+          prompt_tokens_details: { cached_tokens: 1000 },
+          credit: 0.5
+        }
+      }
+    }),
+    JSON.stringify({
+      id: "c1",
+      timestamp: stamp,
+      type: "function_call",
+      providerData: {
+        model: "custom-local:deepseek-v4",
+        rawUsage: {
+          prompt_tokens: 1000,
+          completion_tokens: 20,
+          prompt_cache_hit_tokens: 900,
+          cache_creation_input_tokens: 50
+        }
+      }
+    })
+  ];
+  const days = parseWorkbuddyLines(lines, "2026-12-09");
+  expectDailyCounts(
+    days["2026-12-09"]["glm-test"],
+    { freshInput: 200, cacheRead: 1000, cacheWrite: 0, output: 34, requests: 1 },
+    stamp
+  );
+  expectDailyCounts(
+    days["2026-12-09"]["deepseek-v4"],
+    { freshInput: 50, cacheRead: 900, cacheWrite: 50, output: 20, requests: 1 },
+    stamp
+  );
+  assert.equal(days["2026-12-09"]["u1"], undefined);
 });
