@@ -6,7 +6,7 @@
 
 **一款 Windows 桌面小组件：把本机 AI 编程工具的 token 用量装进一张玻璃卡片。**
 
-它只读取你电脑上已有的本地日志——Claude Code、Codex、Antigravity、Zcode 各家 CLI 干了多少活、烧了多少缓存、花了多少钱，一目了然。不需要登录，不需要联网，不修改任何原始日志。
+它只读取你电脑上已有的本地日志——Claude Code、Codex、Antigravity、Zcode、DeepSeek Harness、WorkBuddy 各家 CLI 干了多少活、烧了多少缓存、花了多少钱，一目了然。不需要登录，不需要联网，不修改任何原始日志。
 
 | 浅色主题 · 每日用量热力图 | 深色主题 · 每小时用量趋势 |
 | :---: | :---: |
@@ -14,7 +14,7 @@
 
 ## ✨ 功能
 
-- **四个来源一键切换**：Claude Code / Codex / Antigravity / Zcode，或看全部汇总
+- **六个来源一键切换**：Claude Code / Codex / Antigravity / Zcode / DeepSeek Harness / WorkBuddy，或看全部汇总
 - **按模型细分**：下拉选择单个模型，按当前视图的活跃用量排序
 - **灵活的日期范围**：今天 / 近 7 天 / 近 14 天 / 近 30 天 / 全部历史，或日历上拖选任意区间
 - **核心指标**：真实消耗（新输入 / 输出 / 缓存写入 / 缓存命中）、缓存命中率、按模型定价估算的成本
@@ -32,6 +32,8 @@
 | Codex | `~/.codex/sessions/**/*.jsonl` | `CODEX_HOME` |
 | Antigravity | `~/.gemini/antigravity*/conversations/**/*.db` | — |
 | Zcode | `~/.zcode/cli/db/db.sqlite`（`model_usage` 表） | — |
+| DeepSeek Harness | `~/.dsh/sessions/session.v*.jsonl(.zstd)`，支持 zstd 压缩日志 | `DSH_HOME` |
+| WorkBuddy | `~/.workbuddy/projects/**/*.jsonl`（兼容 `~/.workbuddy-ai`） | `WORKBUDDY_CONFIG_DIR` |
 
 **为什么有四种输入**：各家的 `input_tokens` 都把缓存部分算在内，直接求和会重复计费口径。TokenBoxes 把它拆成三块——`新输入`（真正发给模型的）、`缓存命中`（读缓存的）、`缓存写入`（写缓存的），`真实消耗 = 新输入 + 缓存写入 + 缓存命中 + 输出`，缓存命中率 = 缓存命中 ÷ 全部输入。
 
@@ -98,7 +100,7 @@ git push origin master --tags
 ```
 electron/        主进程与 preload（窗口、IPC 数据通道）
 scripts/         扫描与账本（纯 Node，可独立测试）
-  scan-usage.mjs       四来源扫描与解析（含 protobuf 手解码）
+  scan-usage.mjs       六来源扫描与解析（含 protobuf 手解码、zstd 解压）
   usage-ledger.mjs     增量账本：缓存、归档、原子写入
   model-pricing.mjs    模型定价读取（官方单价）
 src/renderer/    渲染层（原生 TS + DOM，无框架）
