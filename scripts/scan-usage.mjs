@@ -1,6 +1,7 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
+import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import {
   addDayModel,
@@ -20,6 +21,10 @@ const CLAUDE_PARSER_VERSION = 2;
 const CODEX_PARSER_VERSION = 2;
 const ANTIGRAVITY_PARSER_VERSION = 3;
 const ZCODE_PARSER_VERSION = 2;
+const DSH_PARSER_VERSION = 1;
+const WORKBUDDY_PARSER_VERSION = 1;
+const DSH_LOG_NAME = /^session\.v(\d+)\.jsonl(?:\.zstd)?$/;
+const ZSTD_MAGIC = Buffer.from([0x28, 0xb5, 0x2f, 0xfd]);
 
 export function localDay(time) {
   const date = new Date(time);
@@ -673,6 +678,253 @@ function varint(fields, fieldNumber) {
   return Number.isSafeInteger(value) && value > 0 ? value : 0;
 }
 
+export function decompressDshLog(buffer) {
+  if (!buffer || buffer.length === 0) return "";
+  if (typeof zlib.zstdDecompressSync !== "function") return null;
+  const chunks = [];
+  let offset = 0;
+  while (offset + ZSTD_MAGIC.length <= buffer.length) {
+    if (!buffer.subarray(offset, offset + ZSTD_MAGIC.length).equals(ZSTD_MAGIC)) break;
+    let searchFrom = offset + ZSTD_MAGIC.length;
+    let decoded = null;
+    let end = -1;
+    while (searchFrom <= buffer.length) {
+      const found = buffer.indexOf(ZSTD_MAGIC, searchFrom);
+      const candidateEnd = found === -1 ? buffer.length : found;
+      try {
+        decoded = zlib.zstdDecompressSync(buffer.subarray(offset, candidateEnd));
+        end = candidateEnd;
+        break;
+      } catch {
+        if (found === -1) break;
+        searchFrom = found + ZSTD_MAGIC.length;
+      }
+    }
+    if (!decoded || end < 0) break;
+    chunks.push(decoded);
+    offset = end;
+  }
+  if (chunks.length === 0) return null;
+  return Buffer.concat(chunks).toString("utf8");
+}
+
+export function chooseDshSessionFiles(files) {
+  const bestByDir = new Map();
+  for (const [key, meta] of files) {
+    const base = path.basename(meta.fullPath);
+    const match = DSH_LOG_NAME.exec(base);
+    if (!match) continue;
+    const version = Number(match[1]);
+    const dir = path.dirname(meta.fullPath);
+    const compressed = base.endsWith(".zstd");
+    const current = bestByDir.get(dir);
+    const newer =
+      !current ||
+      version > current.version ||
+      (version === current.version && meta.size > current.size) ||
+      (version === current.version && meta.size === current.size && compressed && !current.compressed);
+    if (newer) bestByDir.set(dir, { key, meta, version, size: meta.size, compressed });
+  }
+  const selected = new Map();
+  for (const item of bestByDir.values()) selected.set(item.key, item.meta);
+  return selected;
+}
+
+export function parseDshLines(lines, rangeEnd) {
+  const seen = new Map();
+  for (const line of lines) {
+    if (!line.includes('"usage"')) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const data = record?.data;
+    const usage = data?.usage;
+    if (!usage || typeof usage !== "object") continue;
+    const counts = {
+      freshInput: number(usage.inputTokens),
+      cacheRead: number(usage.cacheReadTokens),
+      cacheWrite: number(usage.cacheWriteTokens),
+      output: number(usage.outputTokens)
+    };
+    if (totalCount(counts) === 0) continue;
+    const timestamp = Number(record.time);
+    const day = localDay(timestamp);
+    if (!day || day > rangeEnd) continue;
+    let model = "unknown";
+    let key = "";
+    if (record.type === "assistant/message") {
+      model = data.message?.source?.model || "unknown";
+      const messageId = data.message?.id;
+      key = messageId ? `m:${messageId}` : `m:${line}`;
+    } else if (record.type === "compaction/summary" && data.compactionId) {
+      model = data.model || "unknown";
+      key = `c:${data.compactionId}`;
+    } else {
+      continue;
+    }
+    const candidate = { day, hour: localHour(timestamp), model, counts };
+    const existing = seen.get(key);
+    if (!existing || totalCount(counts) > totalCount(existing.counts)) seen.set(key, candidate);
+  }
+  const days = {};
+  for (const item of seen.values()) {
+    addDayModel(days, item.day, item.model, item.counts, item.hour);
+  }
+  return days;
+}
+
+function readDshLog(fullPath) {
+  const buffer = fs.readFileSync(fullPath);
+  if (fullPath.endsWith(".zstd")) return decompressDshLog(buffer);
+  return buffer.toString("utf8");
+}
+
+function scanDsh(ledger, home, rangeEnd) {
+  const root = path.join(process.env.DSH_HOME || path.join(home, ".dsh"), "sessions");
+  const collected = collectFiles([root], (item) => DSH_LOG_NAME.test(path.basename(item)));
+  const files = chooseDshSessionFiles(collected.files);
+  const sourceLedger = ensureFileSourceLedger(ledger, "dsh");
+  const synced = syncFileSource({
+    sourceLedger,
+    parserVersion: DSH_PARSER_VERSION,
+    currentFiles: files,
+    parseFile: (fullPath) => {
+      try {
+        const text = readDshLog(fullPath);
+        if (text === null) return null;
+        return { days: parseDshLines(text.split("\n"), rangeEnd) };
+      } catch {
+        return null;
+      }
+    }
+  });
+  const hasData = hasDayData(synced.days);
+  return {
+    changed: synced.changed,
+    product: publishProduct({
+      id: "dsh",
+      name: "DeepSeek Harness",
+      status: collected.anyRootExists || hasData ? "ready" : "missing",
+      sourcePresent: collected.anyRootExists,
+      days: synced.days
+    })
+  };
+}
+
+function workbuddyModel(provider) {
+  const raw = String(provider?.model || provider?.requestModelId || "").trim();
+  if (!raw) return "unknown";
+  const colon = raw.indexOf(":");
+  if (colon > 0 && raw.slice(0, colon).startsWith("custom-")) {
+    const id = raw.slice(colon + 1).trim();
+    if (id) return id;
+  }
+  return raw;
+}
+
+function workbuddyCounts(record) {
+  if (record?.role === "user") return null;
+  const provider = record?.providerData;
+  if (!provider || typeof provider !== "object") return null;
+  const raw = provider.rawUsage;
+  if (raw && typeof raw === "object" && !Array.isArray(raw)) {
+    const cacheRead = Math.max(
+      number(raw.prompt_cache_hit_tokens),
+      number(raw.cache_read_input_tokens),
+      number(raw.cached_tokens),
+      number(raw.prompt_tokens_details?.cached_tokens)
+    );
+    const cacheWrite = Math.max(
+      number(raw.cache_creation_input_tokens),
+      number(raw.prompt_cache_write_tokens)
+    );
+    return {
+      ...splitInclusiveInput(number(raw.prompt_tokens), cacheRead, cacheWrite),
+      output: number(raw.completion_tokens)
+    };
+  }
+  if (record.type !== "message" || record.role !== "assistant" || !provider.usage) return null;
+  const details = Array.isArray(provider.usage.inputTokensDetails) ? provider.usage.inputTokensDetails : [];
+  const cacheRead = details.reduce((sum, item) => sum + number(item?.cached_tokens), 0);
+  return {
+    ...splitInclusiveInput(number(provider.usage.inputTokens), cacheRead, 0),
+    output: number(provider.usage.outputTokens)
+  };
+}
+
+export function parseWorkbuddyLines(lines, rangeEnd) {
+  const seen = new Map();
+  for (const line of lines) {
+    if (!line.includes('"providerData"')) continue;
+    let record;
+    try {
+      record = JSON.parse(line);
+    } catch {
+      continue;
+    }
+    const counts = workbuddyCounts(record);
+    if (!counts || totalCount(counts) === 0 || !record.id) continue;
+    const timestamp = Number(record.timestamp);
+    const day = localDay(timestamp);
+    if (!day || day > rangeEnd) continue;
+    const candidate = {
+      day,
+      hour: localHour(timestamp),
+      model: workbuddyModel(record.providerData),
+      counts
+    };
+    const existing = seen.get(record.id);
+    if (!existing || totalCount(counts) > totalCount(existing.counts)) seen.set(record.id, candidate);
+  }
+  const days = {};
+  for (const item of seen.values()) {
+    addDayModel(days, item.day, item.model, item.counts, item.hour);
+  }
+  return days;
+}
+
+function workbuddyProjectRoots(home) {
+  const override = process.env.WORKBUDDY_CONFIG_DIR;
+  if (override && override.trim()) return [path.join(override.trim(), "projects")];
+  return [
+    path.join(home, ".workbuddy", "projects"),
+    path.join(home, ".workbuddy-ai", "projects")
+  ];
+}
+
+function scanWorkbuddy(ledger, home, rangeEnd) {
+  const roots = workbuddyProjectRoots(home);
+  const collected = collectFiles(roots, (item) => item.endsWith(".jsonl"));
+  const sourceLedger = ensureFileSourceLedger(ledger, "workbuddy");
+  const synced = syncFileSource({
+    sourceLedger,
+    parserVersion: WORKBUDDY_PARSER_VERSION,
+    currentFiles: collected.files,
+    parseFile: (fullPath) => {
+      try {
+        const lines = fs.readFileSync(fullPath, "utf8").split("\n");
+        return { days: parseWorkbuddyLines(lines, rangeEnd) };
+      } catch {
+        return null;
+      }
+    }
+  });
+  const hasData = hasDayData(synced.days);
+  return {
+    changed: synced.changed,
+    product: publishProduct({
+      id: "workbuddy",
+      name: "WorkBuddy",
+      status: collected.anyRootExists || hasData ? "ready" : "missing",
+      sourcePresent: collected.anyRootExists,
+      days: synced.days
+    })
+  };
+}
+
 export function earliestDayAcross(products, fallbackDay) {
   let earliest = null;
   for (const product of products) {
@@ -693,7 +945,9 @@ export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerP
     scanClaude(ledger, home, rangeEnd),
     scanCodex(ledger, home, rangeEnd),
     await scanAntigravity(ledger, home, rangeEnd),
-    await scanZcode(ledger, home, rangeEndMs)
+    await scanZcode(ledger, home, rangeEndMs),
+    scanDsh(ledger, home, rangeEnd),
+    scanWorkbuddy(ledger, home, rangeEnd)
   ];
 
   const changed = results.some((item) => item.changed);
@@ -707,7 +961,7 @@ export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerP
 
   const products = results.map((item) => item.product);
   const rangeStart = earliestDayAcross(products, rangeEnd);
-  const pricing = await loadModelPricing(home);
+  const pricing = await loadModelPricing();
   return { rangeStart, rangeEnd, products, pricing };
 }
 
