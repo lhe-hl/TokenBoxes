@@ -117,43 +117,7 @@ export function formatExact(value: number): string {
   return new Intl.NumberFormat("zh-CN").format(value);
 }
 
-const PRICE_SUFFIXES = ["-thinking", "-tiered", "-fast", "-low", "-medium", "-high", "-xhigh", "-max", "-minimal", "-none"];
-
-export function normalizeModelId(modelId: string): string {
-  const afterSlash = modelId.slice(modelId.lastIndexOf("/") + 1);
-  const beforeColon = afterSlash.split(":")[0] ?? "";
-  let normalized = beforeColon.trim().replaceAll("@", "-").toLowerCase();
-  if (normalized.endsWith("[1m]")) normalized = normalized.slice(0, -"[1m]".length).trim();
-  return normalized.replace(/-(?:\d{8}|\d{4}-\d{2}-\d{2})$/u, "");
-}
-
-export function findModelPrice(modelId: string, pricing: Record<string, ModelPrice> | undefined): ModelPrice | null {
-  if (!pricing) return null;
-  const normalized = normalizeModelId(modelId);
-  const candidates = new Set<string>([normalized, normalized.replaceAll(".", "-")]);
-  let current = normalized;
-  for (let index = 0; index < 4; index += 1) {
-    const suffix = PRICE_SUFFIXES.find((item) => current.endsWith(item));
-    if (!suffix) break;
-    current = current.slice(0, -suffix.length);
-    candidates.add(current);
-    candidates.add(current.replaceAll(".", "-"));
-  }
-  for (const candidate of candidates) {
-    const price = pricing[candidate];
-    if (price) return price;
-  }
-  return null;
-}
-
-export function modelCost(counts: TokenCounts, price: ModelPrice): number {
-  return (
-    counts.freshInput * price.inputPerMillion +
-    counts.output * price.outputPerMillion +
-    counts.cacheRead * price.cacheReadPerMillion +
-    counts.cacheWrite * price.cacheWritePerMillion
-  ) / 1_000_000;
-}
+export { findModelPrice, modelCost, normalizeModelId } from "../../../scripts/pricing-rules.mjs";
 
 export function formatUsd(value: number): string {
   const digits = value >= 100 ? 0 : 2;

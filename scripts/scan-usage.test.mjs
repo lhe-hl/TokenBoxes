@@ -5,6 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 import { loadModelPricing } from "./model-pricing.mjs";
+import { findModelPrice, modelCost, normalizeModelId } from "./pricing-rules.mjs";
 import {
   chooseDshSessionFiles,
   decompressDshLog,
@@ -318,7 +319,7 @@ test("splitInclusiveInput and earliestDayAcross behave accurately", () => {
 
 test("loadModelPricing reads the bundled price table", async () => {
   const pricing = await loadModelPricing();
-  assert.equal(Object.keys(pricing).length, 246);
+  assert.equal(Object.keys(pricing).length, 247);
   assert.deepEqual(pricing["longcat-2.5"], {
     inputPerMillion: 0.3,
     outputPerMillion: 1.2,
@@ -476,4 +477,68 @@ test("parseWorkbuddyLines counts messages and function calls, and ignores credit
     stamp
   );
   assert.equal(days["2026-12-09"]["u1"], undefined);
+});
+
+test("model pricing includes gpt-6.3-astra and normalizes thinking levels", async () => {
+  const pricing = await loadModelPricing();
+  assert.deepEqual(pricing["gpt-6.3-astra"], {
+    inputPerMillion: 8,
+    outputPerMillion: 40,
+    cacheReadPerMillion: 0.4,
+    cacheWritePerMillion: 10
+  });
+
+  assert.equal(normalizeModelId("Gemini 4 Hydrogen (High)"), "gemini-4-hydrogen");
+  assert.equal(normalizeModelId("GPT-6.3 Astra (High)"), "gpt-6.3-astra");
+
+  assert.deepEqual(findModelPrice("Gemini 4 Hydrogen (High)", pricing), pricing["gemini-4-hydrogen"]);
+  assert.deepEqual(findModelPrice("Gemini 4 Hydrogen (Medium)", pricing), pricing["gemini-4-hydrogen"]);
+  assert.deepEqual(findModelPrice("GPT-6.3 Astra (High)", pricing), pricing["gpt-6.3-astra"]);
+  assert.deepEqual(findModelPrice("Claude Opus 4.6 (Thinking)", pricing), pricing["claude-opus-4-6"]);
+
+  assert.deepEqual(findModelPrice("claude-opus-4-6-thinking", pricing), pricing["claude-opus-4-6"]);
+  assert.deepEqual(findModelPrice("gemini-4-hydrogen-tiered-high", pricing), pricing["gemini-4-hydrogen"]);
+  assert.deepEqual(findModelPrice("claude-opus-5-5-medium", pricing), pricing["claude-opus-5-5"]);
+
+  // Native-suffixed models keep exact prices without over-stripping
+  assert.deepEqual(findModelPrice("qwen4-max", pricing), pricing["qwen4-max"]);
+  assert.deepEqual(findModelPrice("kimi-k2-thinking", pricing), pricing["kimi-k2-thinking"]);
+  assert.deepEqual(findModelPrice("devstral-medium", pricing), pricing["devstral-medium"]);
+  assert.deepEqual(findModelPrice("gpt-5.1-codex-max", pricing), pricing["gpt-5.1-codex-max"]);
+});
+
+test("findModelPrice handles orchestrators, free models, and unpriced variants", async () => {
+  const pricing = await loadModelPricing();
+  const expectedOrchestrator = {
+    inputPerMillion: 2.25,
+    outputPerMillion: 11.25,
+    cacheReadPerMillion: 0.1125,
+    cacheWritePerMillion: 0
+  };
+  assert.deepEqual(findModelPrice("gemini-pro-orchestrator-neon", pricing), expectedOrchestrator);
+  assert.deepEqual(findModelPrice("gemini-pro-orchestrator-g1-pro", pricing), expectedOrchestrator);
+
+  const freePrice = findModelPrice("hy4-flash-free", pricing);
+  assert.deepEqual(freePrice, {
+    inputPerMillion: 0,
+    outputPerMillion: 0,
+    cacheReadPerMillion: 0,
+    cacheWritePerMillion: 0
+  });
+  assert.deepEqual(findModelPrice("demo-model-free", pricing), freePrice);
+  assert.equal(
+    modelCost({ freshInput: 1_000_000, output: 500_000, cacheRead: 2_000_000, cacheWrite: 0 }, freePrice),
+    0
+  );
+
+  for (const unpriced of [
+    "codex-auto-review",
+    "gemini-4-argon-trial",
+    "gemini-3.7-flash-exp-b",
+    "gemini-3.8-flash-n",
+    "gemini-flash-worker-agy",
+    "gemini-pro-default"
+  ]) {
+    assert.equal(findModelPrice(unpriced, pricing), null);
+  }
 });
