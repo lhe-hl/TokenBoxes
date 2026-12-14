@@ -1,63 +1,57 @@
 <!DOCTYPE html>
-<html lang="zh-CN">
+<html lang="zh-CN" data-theme="light">
   <head>
     <meta charset="UTF-8" />
-    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>TokenBoxes — 本地 AI Token 用量桌面小组件</title>
+    <meta
+      name="viewport"
+      content="width=device-width, initial-scale=1.0, viewport-fit=cover, interactive-widget=resizes-content"
+    />
+    <meta name="apple-mobile-web-app-capable" content="yes" />
+    <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+    <title>TokenBoxes — 本地 AI Token 用量桌面液态玻璃小组件</title>
     <meta
       name="description"
-      content="TokenBoxes 是一款轻量纯本地的 Windows 桌面小组件，自动统计 Claude Code、Codex、Antigravity 与 Zcode 的 Token 消耗、成本估算、缓存命中率与年度热力图，零上传、双击即用。"
+      content="TokenBoxes 是一款轻量纯本地的 Windows 桌面小组件，自动聚合 Claude Code、Codex、Antigravity、Zcode、DeepSeek Harness 与 WorkBuddy 六大工具的本地日志，清晰呈现真实消耗、离线成本估算、缓存命中率与年度热力图。"
     />
     <link rel="icon" type="image/png" href="./assets/logo.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
   <body>
-    <!-- Lightweight SVG liquid-glass edge refraction filter -->
-    <svg
-      aria-hidden="true"
-      width="0"
-      height="0"
-      style="position: fixed; width: 0; height: 0; pointer-events: none; overflow: hidden"
-    >
-      <defs>
-        <filter id="site-glass-refract" x="-8%" y="-8%" width="116%" height="116%" color-interpolation-filters="sRGB">
-          <feTurbulence type="fractalNoise" baseFrequency="0.012 0.018" numOctaves="2" seed="7" result="noise" />
-          <feGaussianBlur in="noise" stdDeviation="2.5" result="softNoise" />
-          <feDisplacementMap in="SourceGraphic" in2="softNoise" scale="6" xChannelSelector="R" yChannelSelector="G" />
-        </filter>
-      </defs>
-    </svg>
-
-    <!-- Soft ambient backdrop -->
-    <div class="ambient-bg" aria-hidden="true">
-      <span class="orb orb-1"></span>
-      <span class="orb orb-2"></span>
-      <span class="orb orb-3"></span>
+    <!-- Rule 10: <1s Prism Launch Splash (780ms total, non-blocking, prefers-reduced-motion aware) -->
+    <div class="prism-launch-splash" id="prism-launch-splash" aria-hidden="true">
+      <div class="prism-emblem">
+        <span class="prism-ring"></span>
+        <img src="./assets/logo.png" alt="" class="prism-logo" />
+        <span class="prism-beam"></span>
+      </div>
+      <div class="prism-title">TokenBoxes</div>
+      <div class="prism-sub">Spatial Liquid Optics · v0.3.0</div>
     </div>
 
-    <!-- Floating glass navbar -->
+    <!-- Floating Glass Topbar -->
     <header class="nav-shell">
-      <nav class="nav glass-panel" aria-label="主导航">
-        <a class="brand" href="#top">
+      <nav class="nav prism-glass-card" aria-label="主导航">
+        <a class="brand pressable" href="#top">
           <img src="./assets/logo.png" alt="TokenBoxes Logo" class="brand-logo" />
           <span class="brand-name">TokenBoxes</span>
-          <span class="brand-badge" data-release-tag>v0.1.1</span>
+          <span class="brand-badge" id="nav-status-target" data-release-tag>v0.3.0</span>
         </a>
 
         <div class="nav-links">
-          <a href="#preview">界面预览</a>
-          <a href="#sources">支持工具</a>
-          <a href="#features">核心特性</a>
-          <a href="#download">下载与开发</a>
+          <a href="#showcase" class="pressable">实机预览</a>
+          <a href="#sources" class="pressable">六大来源</a>
+          <a href="#accounting" class="pressable">统计口径</a>
+          <a href="#visuals" class="pressable">图表与筛选</a>
+          <a href="#download" class="pressable">下载与部署</a>
         </div>
 
         <div class="nav-actions">
           <button
             type="button"
-            class="icon-pill"
+            class="icon-pill tap-target pressable"
             id="theme-toggle"
-            aria-label="切换浅色/深色主题"
-            title="切换浅色/深色"
+            aria-label="切换日光 / 暗夜主题"
+            title="切换日光 / 暗夜主题"
           >
             <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="4.2" />
@@ -71,15 +65,16 @@
           </button>
 
           <a
-            class="nav-github"
+            class="nav-github tap-target pressable"
             href="https://github.com/lhe-hl/TokenBoxes"
             target="_blank"
             rel="noopener noreferrer"
-            aria-label="GitHub 仓库"
+            aria-label="打开 GitHub 仓库"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
                 fill="currentColor"
+                stroke="none"
                 d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
               />
             </svg>
@@ -87,7 +82,7 @@
           </a>
 
           <a
-            class="btn-primary btn-sm"
+            class="btn-primary btn-sm tap-target pressable"
             href="https://github.com/lhe-hl/TokenBoxes/releases"
             target="_blank"
             rel="noopener noreferrer"
@@ -100,36 +95,38 @@
     </header>
 
     <main id="top" class="page">
-      <!-- Hero -->
+      <!-- HERO SECTION -->
       <section class="hero container">
         <div class="hero-copy reveal">
           <a
-            class="hero-pill glass-pill"
+            class="hero-pill prism-glass-pill pressable"
             href="https://github.com/lhe-hl/TokenBoxes/releases"
             target="_blank"
             rel="noopener noreferrer"
             data-release-page
           >
             <span class="dot-live"></span>
-            <span>最新版本 <strong data-release-tag>v0.1.1</strong> · Windows 便携版已发布</span>
+            <span>
+              最新 <strong data-release-tag>v0.3.0</strong> · 现已支持 6 大本机 AI 工具与便携瘦身打包
+            </span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </a>
 
           <h1 class="hero-title">
-            把每一枚 AI Token 的消耗，
-            <span class="title-gradient">装进桌面液态玻璃</span>
+            把本机 AI 编程工具的 Token 用量，
+            <span class="title-accent">装进一张桌面液态玻璃</span>
           </h1>
 
           <p class="hero-subtitle">
-            专为开发者打造的 Windows 桌面用量看板。自动读取本机
-            <strong>Claude Code</strong>、<strong>Codex</strong>、<strong>Antigravity</strong> 与
-            <strong>Zcode</strong> 日志，精确统计新输入、输出、缓存命中率、估算美元成本与全年编码热力图——纯本地运行，数据永不上传。
+            只读你电脑上已有的本地会话日志——<strong>Claude Code</strong>、<strong>Codex</strong>、
+            <strong>Antigravity</strong>、<strong>Zcode</strong>、<strong>DeepSeek Harness</strong> 与
+            <strong>WorkBuddy</strong>。各家干了多少活、命中了多少缓存、折算花了多少钱，一眼看清。不登录、不联网、不改原始日志。
           </p>
 
           <div class="hero-cta">
             <a
-              class="btn-primary btn-lg"
-              href="https://github.com/lhe-hl/TokenBoxes/releases/download/v0.1.1/TokenBoxes-0.1.1.exe"
+              class="btn-primary btn-lg tap-target pressable"
+              href="https://github.com/lhe-hl/TokenBoxes/releases/latest"
               target="_blank"
               rel="noopener noreferrer"
               data-download-exe
@@ -138,314 +135,649 @@
                 <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
               </svg>
               <span>下载 Windows 便携版</span>
-              <span class="btn-meta" data-exe-meta>exe</span>
+              <span class="btn-meta" data-exe-meta>约 83 MB</span>
+            </a>
+
+            <a class="btn-glass btn-lg tap-target pressable" href="#ai-deploy">
+              <svg viewBox="0 0 24 24" aria-hidden="true">
+                <path d="M12 3 9.8 9.2 3.5 11.5l6.3 2.3L12 20l2.2-6.2 6.3-2.3-6.3-2.3L12 3Z" />
+              </svg>
+              <span>让 AI 助手一键部署</span>
             </a>
 
             <a
-              class="btn-glass btn-lg"
+              class="btn-glass btn-lg tap-target pressable"
               href="https://github.com/lhe-hl/TokenBoxes/releases"
               target="_blank"
               rel="noopener noreferrer"
               data-release-page
             >
-              <span>查看所有 Releases</span>
-            </a>
-
-            <a
-              class="btn-glass btn-lg"
-              href="https://github.com/lhe-hl/TokenBoxes"
-              target="_blank"
-              rel="noopener noreferrer"
-            >
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  stroke="none"
-                  d="M12 .5C5.65.5.5 5.65.5 12c0 5.08 3.29 9.39 7.86 10.91.58.11.79-.25.79-.56 0-.28-.01-1.02-.02-2-3.2.7-3.88-1.54-3.88-1.54-.52-1.33-1.28-1.68-1.28-1.68-1.05-.72.08-.7.08-.7 1.16.08 1.77 1.19 1.77 1.19 1.03 1.77 2.7 1.26 3.36.96.1-.75.4-1.26.73-1.55-2.55-.29-5.24-1.28-5.24-5.69 0-1.26.45-2.28 1.19-3.09-.12-.29-.52-1.46.11-3.05 0 0 .97-.31 3.18 1.18a11.1 11.1 0 0 1 5.8 0c2.21-1.49 3.18-1.18 3.18-1.18.63 1.59.23 2.76.11 3.05.74.81 1.19 1.83 1.19 3.09 0 4.42-2.69 5.4-5.25 5.68.41.36.78 1.06.78 2.14 0 1.55-.01 2.8-.01 3.18 0 .31.21.68.8.56A11.51 11.51 0 0 0 23.5 12C23.5 5.65 18.35.5 12 .5Z"
-                />
-              </svg>
-              <span>GitHub 仓库</span>
+              <span>查看 Releases</span>
             </a>
           </div>
 
-          <div class="hero-facts">
-            <span>✓ 单文件便携 exe，双击即用</span>
-            <span>✓ 自动本地账本，日志清理不丢历史</span>
-            <span>✓ 100% 离线解析，零遥测</span>
-          </div>
+          <ul class="hero-facts" aria-label="核心保障">
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
+              <span>免安装单文件 .exe，不写注册表</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
+              <span>增量账本归档，原日志清理不丢历史</span>
+            </li>
+            <li>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
+              <span>100% 离线解析，零网络请求</span>
+            </li>
+          </ul>
         </div>
 
-        <!-- Interactive Screenshot Showcase -->
-        <div id="preview" class="showcase reveal">
-          <div class="showcase-controls">
-            <div class="segmented glass-pill" role="tablist" aria-label="界面截图切换">
+        <!-- HERO INTERACTIVE SHOWCASE (Rule 4 Hero Card #1 + Rule 5 Water-Droplet Switcher + Rule 6 0.20s In-Place Zoom) -->
+        <div id="showcase" class="showcase reveal">
+          <div class="showcase-bar">
+            <div class="droplet-segmented prism-glass-pill" id="hero-switcher" role="tablist" aria-label="实机主题切换">
+              <span class="water-thumb" aria-hidden="true"></span>
               <button
                 type="button"
-                class="seg-btn is-active"
+                class="seg-pill tap-target is-active"
                 role="tab"
                 aria-selected="true"
-                data-view="today"
+                data-shot-tab="light"
               >
-                今日用量实况
+                日光全景 · 浅色玻璃
               </button>
               <button
                 type="button"
-                class="seg-btn"
+                class="seg-pill tap-target"
                 role="tab"
                 aria-selected="false"
-                data-view="year"
+                data-shot-tab="dark"
               >
-                全量累计与年热力图
+                暗夜全景 · Obsidian Mica
               </button>
             </div>
-            <span class="showcase-caption" id="showcase-caption">
-              按日精准追踪：新输入、输出、缓存命中、美元总成本与 92% 缓存命中率
-            </span>
+
+            <p class="showcase-caption" id="showcase-caption">
+              v0.3.0 实机全窗：6 大来源图标、39.54 亿累计消耗、$1,119 估算成本与 5 档青绿年度热力图
+            </p>
           </div>
 
-          <div class="stage glass-panel" id="tilt-stage">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="stage-frame">
+          <div
+            class="stage-card prism-glass-card prism-hero-emerald pointer-glow"
+            id="hero-stage"
+            role="button"
+            tabindex="0"
+            data-zoom-src="./assets/preview-light.jpg"
+            data-zoom-title="TokenBoxes v0.3.0 · 日光全景（全量累计 + 年度热力图）"
+            data-zoom-desc="左上角 6 家来源图标一键切换；主卡清晰汇总 3,953,631,506 真实消耗与 89% 缓存命中率，底部按四分位 5 档着色呈现近一年编码活跃度。"
+            aria-label="点击原位放大查看实机高清截图"
+          >
+            <div class="stage-frame prism-glass-inner">
               <img
-                src="./assets/preview-today.png"
-                alt="TokenBoxes 当日 Token 用量与成本界面截图"
+                src="./assets/preview-light.jpg"
+                alt="TokenBoxes v0.3.0 浅色日光主题全窗实机截图，显示六大来源图标、39.54 亿累计用量与近一年五档热力图"
                 class="stage-img is-active"
-                data-shot="today"
+                data-shot-img="light"
+                width="1024"
+                height="881"
               />
               <img
-                src="./assets/preview-year.png"
-                alt="TokenBoxes 全部累计用量与近一年热力图截图"
+                src="./assets/preview-dark.jpg"
+                alt="TokenBoxes v0.3.0 深色暗夜主题全窗实机截图，显示 Obsidian Mica 玻璃质感与五档热力图"
                 class="stage-img"
-                data-shot="year"
+                data-shot-img="dark"
+                width="1024"
+                height="881"
               />
+              <span class="zoom-chip" aria-hidden="true">
+                <svg viewBox="0 0 24 24">
+                  <circle cx="11" cy="11" r="6.5" />
+                  <path d="m20 20-4.2-4.2M11 8v6M8 11h6" />
+                </svg>
+                <span>点击 0.20s 原位放大细看</span>
+              </span>
             </div>
           </div>
         </div>
       </section>
 
-      <!-- Supported Tools -->
+      <!-- SIX DATA SOURCES (80% Clean Neutral Glass Cards) -->
       <section id="sources" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">多源自动聚合</p>
-          <h2>打开即读，无需任何 API Key 或配置</h2>
+          <p class="section-kicker">六大来源自动聚合</p>
+          <h2>打开即读，无需任何 API Key 或账号登录</h2>
           <p class="section-desc">
-            自动识别本机 4 大主流 AI 编程工具的本地会话日志与数据库，一键总览或按单个来源、单个模型独立下钻。
+            自动扫描本机 6 款主流 AI 编程工具的日志与本地数据库，所有路径均支持通过环境变量重定向；点击左上角图标即可切换全部汇总或单个工具下钻。
           </p>
         </div>
 
         <div class="sources-grid">
-          <article class="source-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="source-icon-box">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"
-                  fill="#D97757"
-                />
-              </svg>
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      d="M4.709 15.955l4.72-2.647.08-.23-.08-.128H9.2l-.79-.048-2.698-.073-2.339-.097-2.266-.122-.571-.121L0 11.784l.055-.352.48-.321.686.06 1.52.103 2.278.158 1.652.097 2.449.255h.389l.055-.157-.134-.098-.103-.097-2.358-1.596-2.552-1.688-1.336-.972-.724-.491-.364-.462-.158-1.008.656-.722.881.06.225.061.893.686 1.908 1.476 2.491 1.833.365.304.145-.103.019-.073-.164-.274-1.355-2.446-1.446-2.49-.644-1.032-.17-.619a2.97 2.97 0 01-.104-.729L6.283.134 6.696 0l.996.134.42.364.62 1.414 1.002 2.229 1.555 3.03.456.898.243.832.091.255h.158V9.01l.128-1.706.237-2.095.23-2.695.08-.76.376-.91.747-.492.584.28.48.685-.067.444-.286 1.851-.559 2.903-.364 1.942h.212l.243-.242.985-1.306 1.652-2.064.73-.82.85-.904.547-.431h1.033l.76 1.129-.34 1.166-1.064 1.347-.881 1.142-1.264 1.7-.79 1.36.073.11.188-.02 2.856-.606 1.543-.28 1.841-.315.833.388.091.395-.328.807-1.969.486-2.309.462-3.439.813-.042.03.049.061 1.549.146.662.036h1.622l3.02.225.79.522.474.638-.079.485-1.215.62-1.64-.389-3.829-.91-1.312-.329h-.182v.11l1.093 1.068 2.006 1.81 2.509 2.33.127.578-.322.455-.34-.049-2.205-1.657-.851-.747-1.926-1.62h-.128v.17l.444.649 2.345 3.521.122 1.08-.17.353-.608.213-.668-.122-1.374-1.925-1.415-2.167-1.143-1.943-.14.08-.674 7.254-.316.37-.729.28-.607-.461-.322-.747.322-1.476.389-1.924.315-1.53.286-1.9.17-.632-.012-.042-.14.018-1.434 1.967-2.18 2.945-1.726 1.845-.414.164-.717-.37.067-.662.401-.589 2.388-3.036 1.44-1.882.93-1.086-.006-.158h-.055L4.132 18.56l-1.13.146-.487-.456.061-.746.231-.243 1.908-1.312-.006.006z"
+                      fill="#D97757"
+                    />
+                  </svg>
+                </div>
+                <span class="source-env">CLAUDE_CONFIG_DIR</span>
+              </div>
+              <h3>Claude Code</h3>
+              <p>流式记录去重与主/子会话链识别，完整拆分缓存写入与缓存读取。</p>
+              <code class="selectable-body">~/.claude/projects/**/*.jsonl</code>
             </div>
-            <h3>Claude Code</h3>
-            <p>流式去重与主/子链精准识别，完整记录缓存创建与读取。</p>
-            <code>~/.claude/projects/**/*.jsonl</code>
           </article>
 
-          <article class="source-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="source-icon-box">
-              <svg viewBox="0 0 24 24" aria-hidden="true">
-                <path
-                  fill="currentColor"
-                  fill-rule="evenodd"
-                  d="M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z"
-                />
-              </svg>
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path
+                      fill="currentColor"
+                      fill-rule="evenodd"
+                      d="M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z"
+                    />
+                  </svg>
+                </div>
+                <span class="source-env">CODEX_HOME</span>
+              </div>
+              <h3>Codex</h3>
+              <p>单调累计差分与会话重置自动校准，准确还原全历史对话消耗。</p>
+              <code class="selectable-body">~/.codex/sessions/**/*.jsonl</code>
             </div>
-            <h3>Codex</h3>
-            <p>单调累计差分与会话重置自动校准，全历史会话完整还原。</p>
-            <code>~/.codex/sessions/**/*.jsonl</code>
           </article>
 
-          <article class="source-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="source-icon-box">
-              <img src="./assets/antigravity.svg" alt="" />
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <img src="./assets/antigravity.svg" alt="" />
+                </div>
+                <span class="source-env">Protobuf 手解码</span>
+              </div>
+              <h3>Antigravity</h3>
+              <p>直读本地会话数据库与模型映射，思考过程 Token 一并计入输出。</p>
+              <code class="selectable-body">~/.gemini/antigravity*/conversations/**/*.db</code>
             </div>
-            <h3>Antigravity</h3>
-            <p>直读会话数据库与模型映射表，思考过程 Token 一并计入输出。</p>
-            <code>~/.gemini/antigravity*/conversations/**/*.db</code>
           </article>
 
-          <article class="source-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="source-icon-box">
-              <img src="./assets/zcode.png" alt="" class="zcode-img" />
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <img src="./assets/zcode.png" alt="" class="icon-rounded" />
+                </div>
+                <span class="source-env">SQLite 只读</span>
+              </div>
+              <h3>Zcode</h3>
+              <p>零侵入直连本地 SQLite 的 model_usage 表，感知 WAL 增量变更。</p>
+              <code class="selectable-body">~/.zcode/cli/db/db.sqlite</code>
             </div>
-            <h3>Zcode</h3>
-            <p>只读直连本地 SQLite，兼容 WAL 日志增量变化感知。</p>
-            <code>~/.zcode/cli/db/db.sqlite</code>
+          </article>
+
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <img src="./assets/deepseek.svg" alt="" />
+                </div>
+                <span class="source-badge-new">v0.3.0 新增</span>
+              </div>
+              <h3>DeepSeek Harness</h3>
+              <p>原生支持 zstd 压缩会话日志流式解压，支持 DSH_HOME 重定向。</p>
+              <code class="selectable-body">~/.dsh/sessions/session.v*.jsonl(.zstd)</code>
+            </div>
+          </article>
+
+          <article class="source-card prism-glass-card pointer-glow">
+            <div class="source-inner prism-glass-inner">
+              <div class="source-top">
+                <div class="source-icon-box">
+                  <img src="./assets/workbuddy.svg" alt="" />
+                </div>
+                <span class="source-badge-new">v0.3.0 新增</span>
+              </div>
+              <h3>WorkBuddy</h3>
+              <p>自动扫描项目日志并兼容 ~/.workbuddy-ai，支持 WORKBUDDY_CONFIG_DIR。</p>
+              <code class="selectable-body">~/.workbuddy/projects/**/*.jsonl</code>
+            </div>
           </article>
         </div>
       </section>
 
-      <!-- Features Bento -->
-      <section id="features" class="section container reveal">
+      <!-- ACCOUNTING & BREATHING DATA (Rule 4 Hero Card #2 + Rule 5 Droplet + Rule 9 Odometer & Meniscus Cup) -->
+      <section id="accounting" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">为什么是 TokenBoxes</p>
-          <h2>克制、准确，且真正尊重你的历史数据</h2>
+          <p class="section-kicker">透明口径 · 离线成本估算</p>
+          <h2>拒绝重复计费，每一分缓存收益都能算清楚</h2>
+          <p class="section-desc">
+            各家工具原始日志里的 <code>input_tokens</code> 往往混含缓存字段，直接累加会虚高。TokenBoxes 按统一口径拆解四项指标，并内置各模型参考官方每百万 Token 单价表离线算账。
+          </p>
         </div>
 
-        <div class="bento-grid">
-          <article class="bento-card bento-wide glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">数据持久化账本</div>
-            <h3>原工具清理了日志，你的统计也不会归零</h3>
-            <p>
-              很多工具默认 30 天自动清理旧日志，或者卸载重装后历史全没。TokenBoxes 会在本机
-              <code>%LOCALAPPDATA%\TokenBoxes\usage-ledger.json</code> 维护一份轻量化按日汇总账本：当旧文件从磁盘消失时自动归档沉淀，既永不丢失历史，又绝不重复计算。
-            </p>
-            <div class="mini-ledger" aria-hidden="true">
-              <div class="ledger-step">
-                <span>原日志新增/修改</span>
-                <strong>增量解析 (mtime + size)</strong>
+        <div class="accounting-shell prism-glass-card prism-hero-blue pointer-glow">
+          <div class="accounting-grid prism-glass-inner">
+            <div class="accounting-left">
+              <div class="accounting-head">
+                <span class="mini-label">实时口径演练（数据取自上方实机截图）</span>
+                <div
+                  class="droplet-segmented droplet-compact prism-glass-pill"
+                  id="scenario-switcher"
+                  role="tablist"
+                  aria-label="选择实机统计场景"
+                >
+                  <span class="water-thumb" aria-hidden="true"></span>
+                  <button
+                    type="button"
+                    class="seg-pill tap-target is-active"
+                    role="tab"
+                    aria-selected="true"
+                    data-scenario="all"
+                  >
+                    全部累计
+                  </button>
+                  <button type="button" class="seg-pill tap-target" role="tab" aria-selected="false" data-scenario="day">
+                    单日冲刺
+                  </button>
+                  <button
+                    type="button"
+                    class="seg-pill tap-target"
+                    role="tab"
+                    aria-selected="false"
+                    data-scenario="fortnight"
+                  >
+                    近 14 天
+                  </button>
+                </div>
               </div>
-              <span class="ledger-arrow">→</span>
-              <div class="ledger-step">
-                <span>原日志被删/过期</span>
-                <strong>自动归档至 archivedDays</strong>
+
+              <div class="formula-hero">
+                <div class="formula-main">
+                  <span class="formula-k">真实消耗 Tokens</span>
+                  <strong class="kpi-odometer" id="acc-total">3,953,631,506</strong>
+                  <span class="formula-sub" id="acc-total-approx">约 39.54 亿 · 估算总成本 $1,119</span>
+                </div>
               </div>
-              <span class="ledger-arrow">→</span>
-              <div class="ledger-step">
-                <span>全年热力图 &amp; 累计</span>
-                <strong>秒级冷热一致输出</strong>
+
+              <div class="formula-parts">
+                <div class="part-box">
+                  <span>新输入（真正发给模型）</span>
+                  <strong class="kpi-odometer" id="acc-input">4.16 亿</strong>
+                </div>
+                <div class="part-box">
+                  <span>缓存命中（读缓存复用）</span>
+                  <strong class="kpi-odometer" id="acc-cache">35.17 亿</strong>
+                </div>
+                <div class="part-box">
+                  <span>输出（含思考过程）</span>
+                  <strong class="kpi-odometer" id="acc-output">2045.85 万</strong>
+                </div>
+                <div class="part-box">
+                  <span>估算美元成本</span>
+                  <strong class="kpi-odometer" id="acc-cost">$1,119</strong>
+                </div>
+              </div>
+
+              <div class="formula-note">
+                <p>
+                  <strong>真实消耗</strong> = 新输入 + 缓存写入 + 缓存命中 + 输出；<strong>缓存命中率</strong> =
+                  缓存命中 ÷ 全部输入。未内置单价的模型清晰标注「未定价」，绝不胡乱估算。
+                </p>
               </div>
             </div>
-          </article>
 
-          <article class="bento-card bento-wide glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">多维度趋势曲线</div>
-            <h3>单日每小时 &amp; 多日每日曲线，随时间粒度自动切换</h3>
-            <p>
-              选「今天」或任意单日时，展示 0–23 时平滑面积折线图，定位一天里的高峰时段；选近 7 天、14 天、30 天或自定义区间时，切换为逐日用量曲线，鼠标悬停节点即可查看当天精确数值。
-            </p>
-            <div class="charts-grid">
-              <figure class="chart-card">
-                <div class="chart-shot">
-                  <img src="./assets/chart-hourly.jpg" alt="TokenBoxes 每小时用量平滑折线图" loading="lazy" />
-                </div>
-                <figcaption>
-                  <span class="chart-title-row">
-                    <strong>每小时用量</strong>
-                    <span class="chart-badge">单日 0–23 时</span>
-                  </span>
-                  <span>精细还原全天每小时 Token 脉冲高峰，一眼看清编码集中时段。</span>
-                </figcaption>
-              </figure>
+            <!-- Rule 9: Meniscus Liquid Glass Cup (Breathing Data Component) -->
+            <div class="accounting-right">
+              <div class="meniscus-card">
+                <div class="meniscus-cup" aria-label="缓存命中率液面指示杯">
+                  <svg viewBox="0 0 180 220" class="meniscus-svg" aria-hidden="true">
+                    <defs>
+                      <clipPath id="cup-clip">
+                        <rect x="18" y="14" width="144" height="192" rx="34" />
+                      </clipPath>
+                      <linearGradient id="wave-front-grad" x1="0" y1="0" x2="0" y2="1">
+                        <stop offset="0%" stop-color="#34D399" stop-opacity="0.92" />
+                        <stop offset="55%" stop-color="#0EA5E9" stop-opacity="0.88" />
+                        <stop offset="100%" stop-color="#0284C7" stop-opacity="0.96" />
+                      </linearGradient>
+                      <linearGradient id="wave-back-grad" x1="0" y1="0" x2="1" y2="0">
+                        <stop offset="0%" stop-color="#6EE7B7" stop-opacity="0.42" />
+                        <stop offset="100%" stop-color="#38BDF8" stop-opacity="0.36" />
+                      </linearGradient>
+                    </defs>
 
-              <figure class="chart-card">
-                <div class="chart-shot">
-                  <img src="./assets/chart-daily.jpg" alt="TokenBoxes 每日用量趋势折线图与悬浮提示" loading="lazy" />
+                    <g clip-path="url(#cup-clip)">
+                      <g class="meniscus-level" id="meniscus-level" style="transform: translateY(22px)">
+                        <path
+                          class="wave-back"
+                          fill="url(#wave-back-grad)"
+                          d="M-180 18 Q-135 6 -90 18 T0 18 T90 18 T180 18 T270 18 T360 18 V240 H-180 Z"
+                        />
+                        <path
+                          class="wave-front"
+                          fill="url(#wave-front-grad)"
+                          d="M-180 22 Q-135 32 -90 22 T0 22 T90 22 T180 22 T270 22 T360 22 V240 H-180 Z"
+                        />
+                        <path
+                          class="wave-highlight"
+                          fill="none"
+                          stroke="rgba(255,255,255,0.88)"
+                          stroke-width="2.5"
+                          d="M-180 22 Q-135 32 -90 22 T0 22 T90 22 T180 22 T270 22 T360 22"
+                        />
+                      </g>
+                    </g>
+
+                    <!-- Glass Vessel Rim & Specular Highlight -->
+                    <rect
+                      x="18"
+                      y="14"
+                      width="144"
+                      height="192"
+                      rx="34"
+                      fill="none"
+                      stroke="rgba(255,255,255,0.72)"
+                      stroke-width="2"
+                    />
+                    <rect x="30" y="34" width="6" height="118" rx="3" fill="rgba(255,255,255,0.42)" />
+                  </svg>
+
+                  <div class="meniscus-readout">
+                    <span class="meniscus-label">缓存命中率</span>
+                    <strong class="kpi-odometer" id="acc-hit-rate">89%</strong>
+                  </div>
                 </div>
-                <figcaption>
-                  <span class="chart-title-row">
-                    <strong>每日用量</strong>
-                    <span class="chart-badge">多日区间趋势</span>
-                  </span>
-                  <span>连续展示多日消耗走势，悬停圆点弹出浮动卡片精确读数。</span>
-                </figcaption>
-              </figure>
+                <p class="meniscus-caption" id="acc-hit-caption">
+                  绝大部分上下文直接复用缓存，大幅压缩真实 API 花费。
+                </p>
+              </div>
             </div>
-          </article>
-
-          <article class="bento-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">缓存与成本透明</div>
-            <h3>命中率与美元账单一目了然</h3>
-            <p>
-              自动按模型费率拆分新输入、输出、缓存写入与缓存读取，算清每一笔真实花费，并用进度条直观反馈上下文缓存效率。
-            </p>
-          </article>
-
-          <article class="bento-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">年度热力图</div>
-            <h3>回溯近一年的编码节奏</h3>
-            <p>
-              切换到「全部」区间时，底部自动展开近一年活动热力图，日积月累的每一天活跃强度清晰可见。
-            </p>
-          </article>
-
-          <article class="bento-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">苹果液态玻璃质感</div>
-            <h3>浅色 / 深色双态原生桌面窗口</h3>
-            <p>
-              无边框可拖拽设计，细腻磨砂卡片搭配浅色/深色主题一键切换，不占任务栏注意力，5s–60s 自动定时刷新不打断操作。
-            </p>
-          </article>
-
-          <article class="bento-card glass-panel">
-            <span class="glass-refract" aria-hidden="true"></span>
-            <div class="bento-tag">100% 本地隐私</div>
-            <h3>不联网、不传云、不读对话正文</h3>
-            <p>
-              所有统计仅在本地读取 Token 数值字段，账本里只保存「日期 × 模型 × 数量」汇总，绝不保存任何代码或聊天内容。
-            </p>
-          </article>
+          </div>
         </div>
       </section>
 
-      <!-- Download & Developer Quickstart -->
-      <section id="download" class="section container reveal">
-        <div class="download-box glass-panel">
-          <span class="glass-refract" aria-hidden="true"></span>
-          <div class="download-left">
-            <p class="section-kicker">立即开始</p>
-            <h2>下载即用，或一行命令本地运行</h2>
-            <p class="section-desc">
-              普通用户推荐直接前往 GitHub Releases 下载免安装便携版 <code>.exe</code>；开发者也可以克隆仓库在本地二次开发或自行打包。
-            </p>
-            <div class="download-actions">
-              <a
-                class="btn-primary btn-lg"
-                href="https://github.com/lhe-hl/TokenBoxes/releases/download/v0.1.1/TokenBoxes-0.1.1.exe"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-download-exe
-              >
-                <svg viewBox="0 0 24 24" aria-hidden="true">
-                  <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
-                </svg>
-                <span>下载 <span data-release-tag>v0.1.1</span> 便携版</span>
-              </a>
-              <a
-                class="btn-glass btn-lg"
-                href="https://github.com/lhe-hl/TokenBoxes/releases"
-                target="_blank"
-                rel="noopener noreferrer"
-                data-release-page
-              >
-                打开 Releases 页面
-              </a>
-            </div>
-            <p class="release-note" id="release-note">
-              支持 Windows 10 / 11 · 单文件便携版约 92 MB · 首次运行若弹出 SmartScreen 提示，点「更多信息 → 仍要运行」即可。
-            </p>
-          </div>
+      <!-- VISUALS, CHARTS & FLEXIBLE FILTERING -->
+      <section id="visuals" class="section container reveal">
+        <div class="section-head">
+          <p class="section-kicker">多维视图 · 自适应图表</p>
+          <h2>短区间看每小时脉冲，长区间看趋势与年度热力</h2>
+          <p class="section-desc">
+            图表随你选择的日期粒度自动切换；所有截图均支持点击 <strong>0.20s 原位放大</strong>，细节一览无余。
+          </p>
+        </div>
 
-          <div class="download-right">
-            <div class="code-card">
-              <div class="code-head">
-                <span>从源码启动 / 打包（需 Node.js ≥ 22.5）</span>
-                <button type="button" class="copy-btn" data-copy-target="cli-commands">复制</button>
+        <div class="charts-duo">
+          <article
+            class="visual-card prism-glass-card pointer-glow"
+            role="button"
+            tabindex="0"
+            data-zoom-src="./assets/chart-hourly.jpg"
+            data-zoom-title="每小时用量曲线 · 单日 0–23 时脉冲洞察"
+            data-zoom-desc="选择「今天」或任意单日时自动呈现 0–23 时平滑面积折线：实机示例单日消耗 1.91 亿 Tokens，缓存命中率高达 98%，早午双高峰一目了然。"
+          >
+            <div class="visual-inner prism-glass-inner">
+              <div class="visual-shot">
+                <img
+                  src="./assets/chart-hourly.jpg"
+                  alt="TokenBoxes 每小时用量平滑折线图，展示 0 到 23 时脉冲高峰与 98% 缓存命中率"
+                  loading="lazy"
+                  width="1024"
+                  height="791"
+                />
               </div>
-              <pre id="cli-commands"><code>git clone https://github.com/lhe-hl/TokenBoxes.git
+              <div class="visual-meta">
+                <div class="visual-title-row">
+                  <h3>每小时用量脉冲</h3>
+                  <span class="tag-pill">单日 0–23 时</span>
+                </div>
+                <p>精准还原一天里各个时段的 Token 爆发波峰，一眼定位深度编码的黄金窗口。</p>
+              </div>
+            </div>
+          </article>
+
+          <article
+            class="visual-card prism-glass-card pointer-glow"
+            role="button"
+            tabindex="0"
+            data-zoom-src="./assets/chart-daily.jpg"
+            data-zoom-title="每日用量趋势 · 多日区间平滑曲线"
+            data-zoom-desc="选择近 7 天 / 14 天 / 30 天或自定义区间时自动切换逐日折线：实机示例 12/1–12/14 累计 6.32 亿 Tokens、$188 成本，12/11 峰值一目了然。"
+          >
+            <div class="visual-inner prism-glass-inner">
+              <div class="visual-shot">
+                <img
+                  src="./assets/chart-daily.jpg"
+                  alt="TokenBoxes 近 14 天每日用量趋势曲线，展示 6.32 亿累计用量与 92% 缓存命中率"
+                  loading="lazy"
+                  width="1024"
+                  height="791"
+                />
+              </div>
+              <div class="visual-meta">
+                <div class="visual-title-row">
+                  <h3>每日用量连续趋势</h3>
+                  <span class="tag-pill">近 7 / 14 / 30 天</span>
+                </div>
+                <p>连续追踪多日消耗与估算账单波动，鼠标悬停节点即可查看当天精确读数。</p>
+              </div>
+            </div>
+          </article>
+        </div>
+
+        <!-- Calendar Picker + Core Engineering Bento -->
+        <div class="bento-showcase">
+          <article
+            class="calendar-feature prism-glass-card pointer-glow"
+            role="button"
+            tabindex="0"
+            data-zoom-src="./assets/calendar-picker.jpg"
+            data-zoom-title="灵活日期范围与日历区间拖选"
+            data-zoom-desc="支持全部 / 今天 / 近 7 天 / 近 14 天 / 近 30 天快捷档位，也可在月历上自由点选起止日期；勾选「结束日期自动跟随今天」后每天打开自动滚动更新。"
+          >
+            <div class="calendar-inner prism-glass-inner">
+              <div class="calendar-copy">
+                <span class="tag-pill">时间与模型自由下钻</span>
+                <h3>快捷档位、日历拖选，与按模型活跃排序</h3>
+                <p>
+                  除了今天 / 近 7 / 14 / 30 天与全部历史，还支持直接在日历上选取任意区间，并可开启「结束日期自动跟随今天」；模型下拉列表按当前视图用量降序排列，直达主力模型。
+                </p>
+              </div>
+              <div class="calendar-shot">
+                <img
+                  src="./assets/calendar-picker.jpg"
+                  alt="TokenBoxes 自定义日历区间选择面板截图，显示 12 月 1 日至 14 日选中区间及本地记录范围"
+                  loading="lazy"
+                  width="630"
+                  height="789"
+                />
+              </div>
+            </div>
+          </article>
+
+          <div class="bento-stack">
+            <article class="feature-card prism-glass-card pointer-glow">
+              <div class="feature-inner prism-glass-inner">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M4 7.5C4 5.6 7.6 4 12 4s8 1.6 8 3.5-3.6 3.5-8 3.5-8-1.6-8-3.5Z" />
+                    <path d="M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5M4 16.5C4 18.4 7.6 20 12 20s8-1.6 8-3.5" />
+                  </svg>
+                </div>
+                <h3>增量扫描 + 本地持久化账本</h3>
+                <p>
+                  聚合缓存原子写入 <code class="selectable-body">%LOCALAPPDATA%\TokenBoxes\usage-ledger.json</code>：原文件未变直接秒级复用；原工具过期清理或卸载重装时历史自动并入
+                  <code>archivedDays</code>，既不丢失也不重复计数。
+                </p>
+              </div>
+            </article>
+
+            <article class="feature-card prism-glass-card pointer-glow">
+              <div class="feature-inner prism-glass-inner">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3 5 6v6c0 4.6 3 8.1 7 9.5 4-1.4 7-4.9 7-9.5V6l-7-3Z" />
+                    <path d="m9.2 12.2 2 2 3.8-4.2" />
+                  </svg>
+                </div>
+                <h3>100% 本地隐私 · IPC 沙箱隔离</h3>
+                <p>
+                  基于 Electron 39 构建，渲染进程开启 <code>contextIsolation</code> 与 <code>sandbox</code>，数据全部经主进程 IPC
+                  传递；不发任何网络请求、不读对话正文，删除账本文件即彻底清零。
+                </p>
+              </div>
+            </article>
+
+            <article class="feature-card prism-glass-card pointer-glow">
+              <div class="feature-inner prism-glass-inner">
+                <div class="feature-icon">
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z" />
+                  </svg>
+                </div>
+                <h3>极速瘦身打包 · 83 MB 双击即用</h3>
+                <p>
+                  v0.2.1 起将构建依赖彻底剥离，应用 <code>asar</code> 从 <strong>62 MB 精简至 1.4 MB</strong>，仅保留中英语言包；支持 5s–60s
+                  定时静默刷新、指针跟随高光与深浅主题跟随系统自动切换。
+                </p>
+              </div>
+            </article>
+          </div>
+        </div>
+      </section>
+
+      <!-- DOWNLOAD + AI ONE-CLICK DEPLOY + DEVELOPER CLI (Rule 7 Flight Droplet + Rule 8 Sparkle Stamp) -->
+      <section id="download" class="section container reveal">
+        <div class="download-shell prism-glass-card pointer-glow">
+          <div class="download-grid prism-glass-inner">
+            <div class="download-left">
+              <p class="section-kicker">三种方式快速上手</p>
+              <h2>双击即用，或直接交给你的 AI 助手部署</h2>
+              <p class="section-desc">
+                普通用户推荐直接下载 GitHub Releases 最新便携版 <code>.exe</code>（无需安装、不写注册表）；也支持把提示词直接发给任意 AI 助手代劳，或本地克隆自行开发打包。
+              </p>
+
+              <div class="download-actions">
+                <a
+                  class="btn-primary btn-lg tap-target pressable"
+                  href="https://github.com/lhe-hl/TokenBoxes/releases/latest"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-download-exe
+                >
+                  <svg viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
+                  </svg>
+                  <span>下载 <span data-release-tag>v0.3.0</span> 便携版</span>
+                </a>
+                <a
+                  class="btn-glass btn-lg tap-target pressable"
+                  href="https://github.com/lhe-hl/TokenBoxes/releases"
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  data-release-page
+                >
+                  打开 Releases 页面
+                </a>
+              </div>
+
+              <p class="release-note" id="release-note">
+                支持 Windows 10 / 11 · 单文件便携版约 83 MB · 首次运行若 Windows SmartScreen 提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
+              </p>
+            </div>
+
+            <div class="download-right">
+              <div id="ai-deploy" class="code-card">
+                <div class="code-head">
+                  <div class="code-title">
+                    <span class="tag-pill tag-emerald">推荐</span>
+                    <span>发给你的 AI 助手一键部署（豆包 / DeepSeek / Cursor / Claude Code 等）</span>
+                  </div>
+                  <button
+                    type="button"
+                    class="copy-btn tap-target pressable"
+                    data-copy-target="ai-prompt-text"
+                    data-copy-label="AI 一键部署提示词"
+                  >
+                    复制提示词
+                  </button>
+                </div>
+                <pre id="ai-prompt-text" class="selectable-body"><code>帮我部署 TokenBoxes：从 https://github.com/lhe-hl/TokenBoxes/releases 下载最新的便携版 exe 并运行；如果你有命令行权限，也可以 clone 该仓库到本地后 npm install &amp;&amp; npm run dev 启动开发版。仓库 README 里有完整的开发与打包说明（npm run dist 可自行打包便携 exe）。</code></pre>
+              </div>
+
+              <div class="code-card">
+                <div class="code-head">
+                  <span>开发者本地源码运行 / 打包（Windows + Node.js ≥ 22.5）</span>
+                  <button
+                    type="button"
+                    class="copy-btn tap-target pressable"
+                    data-copy-target="cli-commands"
+                    data-copy-label="本地开发命令"
+                  >
+                    复制命令
+                  </button>
+                </div>
+                <pre id="cli-commands" class="selectable-body"><code>git clone https://github.com/lhe-hl/TokenBoxes.git
 cd TokenBoxes
 npm install
-npm run dev      # 启动开发窗口
-npm run dist     # 打包便携版 .exe 到 out/</code></pre>
+npm run dev      # 启动 Vite(1212) + Electron 窗口
+npm run dist     # 打包单文件便携版 .exe 到 out/</code></pre>
+              </div>
             </div>
           </div>
+        </div>
+      </section>
+
+      <!-- CONCISE FAQ -->
+      <section id="faq" class="section container reveal">
+        <div class="section-head">
+          <p class="section-kicker">常见问题</p>
+          <h2>你可能会关心的 4 个细节</h2>
+        </div>
+
+        <div class="faq-grid">
+          <details class="faq-item prism-glass-card" open>
+            <summary class="tap-target">
+              <span>原工具自动清理了历史日志，TokenBoxes 的数据会丢吗？</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+            <p class="faq-body">
+              不会。TokenBoxes 采用增量扫描账本，当某个旧日志文件从磁盘消失时，其历史聚合会自动沉淀进本地归档，既不会丢失历史，也不会因为重装而重复计数。
+            </p>
+          </details>
+
+          <details class="faq-item prism-glass-card">
+            <summary class="tap-target">
+              <span>为什么某个来源显示「未检测到本地记录」？</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+            <p class="faq-body">
+              说明本机尚未安装该工具或还未产生过对话日志，属正常现象。如果你把工具目录改到了自定义路径，可通过 README 中对应的环境变量（如 <code>CLAUDE_CONFIG_DIR</code>、<code>CODEX_HOME</code>、<code>DSH_HOME</code>）指向实际位置。
+            </p>
+          </details>
+
+          <details class="faq-item prism-glass-card">
+            <summary class="tap-target">
+              <span>估算成本和官方账单会完全一模一样吗？</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+            <p class="faq-body">
+              成本基于本机日志与内置的各模型参考官方每百万 Token 单价离线估算；由于各平台缓存阶梯折扣或中转计费口径可能存在细微差异，结果供日常开销监控参考。
+            </p>
+          </details>
+
+          <details class="faq-item prism-glass-card">
+            <summary class="tap-target">
+              <span>目前支持 macOS 或 Linux 吗？</span>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
+            </summary>
+            <p class="faq-body">
+              窗口亚克力材质与各工具日志路径当前均面向 Windows 10 / 11 设计，暂无跨平台适配计划；仓库代码全部开源，欢迎开发者参考自行适配。
+            </p>
+          </details>
         </div>
       </section>
     </main>
@@ -453,14 +785,55 @@ npm run dist     # 打包便携版 .exe 到 out/</code></pre>
     <footer class="footer container">
       <div class="footer-left">
         <img src="./assets/logo.png" alt="" class="footer-logo" />
-        <span>TokenBoxes · 纯本地 AI Token 用量桌面小组件</span>
+        <span>TokenBoxes · 纯本地 Windows AI Token 用量桌面小组件</span>
       </div>
       <div class="footer-links">
+        <button type="button" class="footer-action pressable" id="replay-splash">重播棱镜开屏</button>
         <a href="https://github.com/lhe-hl/TokenBoxes" target="_blank" rel="noopener noreferrer">GitHub</a>
-        <a href="https://github.com/lhe-hl/TokenBoxes/releases" target="_blank" rel="noopener noreferrer">Releases</a>
+        <a href="https://github.com/lhe-hl/TokenBoxes/releases" target="_blank" rel="noopener noreferrer" data-release-page>
+          Releases
+        </a>
         <a href="https://github.com/lhe-hl/TokenBoxes/issues" target="_blank" rel="noopener noreferrer">反馈建议</a>
       </div>
     </footer>
+
+    <!-- Rule 6: 0.20s In-Place Zoom Lightbox with Zero-Ghost Text Isolation -->
+    <div class="detail-backdrop" id="detail-backdrop" hidden>
+      <div
+        class="detail-morph-shell prism-glass-card"
+        id="detail-morph-shell"
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby="detail-title"
+      >
+        <div class="detail-inner-content prism-glass-inner">
+          <div class="detail-header">
+            <div>
+              <h3 id="detail-title">实机高清预览</h3>
+              <p id="detail-desc"></p>
+            </div>
+            <button
+              type="button"
+              class="icon-pill tap-target pressable"
+              id="detail-close"
+              aria-label="关闭高清预览"
+            >
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" /></svg>
+            </button>
+          </div>
+          <div class="detail-media scroll-contain">
+            <img id="detail-img" src="" alt="" />
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Rule 8: Liquid Glass Snackbar with Emerald Sparkle Completion Timestamp -->
+    <div class="glass-snackbar prism-glass-card" id="glass-snackbar" role="status" aria-live="polite" hidden>
+      <span class="snack-dot" aria-hidden="true"></span>
+      <span class="snack-msg" id="snack-msg">已复制到剪贴板</span>
+      <span class="done-stamp-pill" id="snack-stamp">完成于 00:00</span>
+    </div>
 
     <script src="./app.js"></script>
   </body>
