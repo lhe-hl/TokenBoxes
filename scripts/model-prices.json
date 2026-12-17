@@ -929,6 +929,12 @@
     "cacheReadPerMillion": 0.1,
     "cacheWritePerMillion": 2.5
   },
+  "gpt-6.3-astra": {
+    "inputPerMillion": 8,
+    "outputPerMillion": 40,
+    "cacheReadPerMillion": 0.4,
+    "cacheWritePerMillion": 10
+  },
   "grok-3": {
     "inputPerMillion": 3,
     "outputPerMillion": 15,
