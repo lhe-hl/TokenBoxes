@@ -14,6 +14,11 @@ export interface PricingRate {
 
 export function normalizeModelId(modelId: string): string;
 
+export function canonicalModelId(
+  modelId: string,
+  pricing?: Record<string, PricingRate>
+): string;
+
 export function findModelPrice(
   modelId: string,
   pricing: Record<string, PricingRate> | undefined

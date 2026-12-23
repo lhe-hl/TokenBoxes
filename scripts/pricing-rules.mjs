@@ -51,6 +51,82 @@ export function normalizeModelId(modelId) {
   return normalized.replace(DATE_SUFFIX_RE, "");
 }
 
+const EFFORT_SUFFIXES = [
+  "-extra-high",
+  "-thinking",
+  "-tiered",
+  "-xhigh",
+  "-minimal",
+  "-medium",
+  "-high",
+  "-low",
+  "-none"
+];
+
+function matchPriceKey(id, pricing) {
+  if (!pricing || !id) return null;
+  if (pricing[id]) return id;
+  const dashed = id.replaceAll(".", "-");
+  if (pricing[dashed]) return dashed;
+  return null;
+}
+
+function samePrice(left, right) {
+  return (
+    left.inputPerMillion === right.inputPerMillion &&
+    left.outputPerMillion === right.outputPerMillion &&
+    left.cacheReadPerMillion === right.cacheReadPerMillion &&
+    left.cacheWritePerMillion === right.cacheWritePerMillion
+  );
+}
+
+/** Resolve a raw model id to a canonical key for usage aggregation, collapsing effort variants when pricing matches. */
+export function canonicalModelId(modelId, pricing) {
+  const normalized = normalizeModelId(modelId);
+  if (!normalized) return modelId.trim() || "unknown";
+
+  let matchedKey = matchPriceKey(normalized, pricing);
+  if (matchedKey === null && pricing) {
+    let current = normalized;
+    for (let index = 0; index < 4; index += 1) {
+      const suffix = PRICE_SUFFIXES.find((item) => current.endsWith(item));
+      if (!suffix) break;
+      current = current.slice(0, -suffix.length).replace(DATE_SUFFIX_RE, "");
+      const found = matchPriceKey(current, pricing);
+      if (found !== null) {
+        matchedKey = found;
+        break;
+      }
+    }
+  }
+
+  if (matchedKey !== null && pricing) {
+    let canonical = matchedKey;
+    for (let index = 0; index < 4; index += 1) {
+      const suffix = EFFORT_SUFFIXES.find((item) => canonical.endsWith(item));
+      if (!suffix) break;
+      const stripped = canonical.slice(0, -suffix.length).replace(DATE_SUFFIX_RE, "");
+      const baseKey = matchPriceKey(stripped, pricing);
+      if (baseKey && samePrice(pricing[canonical], pricing[baseKey])) {
+        canonical = baseKey;
+      } else {
+        break;
+      }
+    }
+    return canonical;
+  }
+
+  let fallback = normalized;
+  for (let index = 0; index < 4; index += 1) {
+    const suffix = EFFORT_SUFFIXES.find((item) => fallback.endsWith(item));
+    if (!suffix) break;
+    const stripped = fallback.slice(0, -suffix.length).replace(DATE_SUFFIX_RE, "");
+    if (!stripped) break;
+    fallback = stripped;
+  }
+  return fallback;
+}
+
 /** Look up per-million pricing for a model id, handling effort suffixes, orchestrator scaling, and free models. */
 export function findModelPrice(modelId, pricing) {
   if (!pricing) return null;
