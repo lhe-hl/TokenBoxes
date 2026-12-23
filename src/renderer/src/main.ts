@@ -2,7 +2,22 @@ import antigravityIconUrl from "./assets/icons/antigravity.svg";
 import deepseekIconUrl from "./assets/icons/deepseek.svg";
 import workbuddyIconUrl from "./assets/icons/workbuddy.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
-import { mountUsageChart, type UsageChartSpec } from "./usage-chart";
+import {
+  buildModelChartsData,
+  DEFAULT_VISIBLE_LEGEND,
+  DEFAULT_VISIBLE_SHARE_MODELS,
+  type ModelChartsBundle,
+  type ModelShareSpec,
+  type ModelTrendSpec
+} from "./model-charts";
+import {
+  mountModelShareChart,
+  mountModelTrendChart,
+  mountUsageChart,
+  type ModelShareChartHandle,
+  type ModelTrendChartHandle,
+  type UsageChartSpec
+} from "./usage-chart";
 import {
   findModelPrice,
   formatExact,
@@ -167,6 +182,15 @@ let appliedFilter = todayFilter();
 let draftFilter = { ...appliedFilter };
 let calendarMonth = monthStart(new Date());
 let selectingRangeEnd = false;
+let modelLegendExpanded = false;
+let modelListExpanded = false;
+let hiddenTrendModels = new Set<string>();
+
+function resetModelChartUi(): void {
+  modelLegendExpanded = false;
+  modelListExpanded = false;
+  hiddenTrendModels.clear();
+}
 
 const card = document.createElement("section");
 card.className = "card";
@@ -217,7 +241,10 @@ async function loadReport(): Promise<void> {
     }
     const choices = availableModels();
     const modelReset = modelId !== "all" && !choices.some((model) => model.id === modelId);
-    if (modelReset) modelId = "all";
+    if (modelReset) {
+      modelId = "all";
+      resetModelChartUi();
+    }
     renderBoardSection();
     if (openPopover === null || modelReset) {
       renderHeaderSection();
@@ -259,7 +286,10 @@ function syncRefreshSpinState(): void {
 function renderAll(): void {
   if (report) {
     const choices = availableModels();
-    if (modelId !== "all" && !choices.some((model) => model.id === modelId)) modelId = "all";
+    if (modelId !== "all" && !choices.some((model) => model.id === modelId)) {
+      modelId = "all";
+      resetModelChartUi();
+    }
   }
   renderHeaderSection();
   if (report) renderBoardSection();
@@ -347,15 +377,50 @@ function applyPendingMonthFlip(): void {
   );
 }
 
-let releaseChart = () => {};
+let releaseCharts: Array<() => void> = [];
+
+function disposeCharts(): void {
+  for (const dispose of releaseCharts) {
+    dispose();
+  }
+  releaseCharts = [];
+}
 
 function renderBoardSection(): void {
   if (!report) return;
-  releaseChart();
-  releaseChart = () => {};
-  boardSlot.replaceChildren(renderBoard(shownCounts(), totalCounts()));
-  const host = boardSlot.querySelector(".usage-chart-canvas");
-  if (host instanceof HTMLElement) releaseChart = mountUsageChart(host, buildChartSpec());
+  disposeCharts();
+  const chartSpec = buildChartSpec();
+  const modelCharts = buildModelCharts();
+  const { board, bindTrendHandle, bindShareHandle } = renderBoard(
+    shownCounts(),
+    totalCounts(),
+    chartSpec,
+    modelCharts
+  );
+  boardSlot.replaceChildren(board);
+
+  const usageHost = boardSlot.querySelector(".usage-chart-canvas:not(.model-trend-canvas)");
+  if (usageHost instanceof HTMLElement) {
+    releaseCharts.push(mountUsageChart(usageHost, chartSpec));
+  }
+
+  const trendHost = boardSlot.querySelector(".model-trend-canvas");
+  if (modelCharts.trend && modelCharts.trend.series.length > 0 && trendHost instanceof HTMLElement) {
+    const trendHandle = mountModelTrendChart(trendHost, modelCharts.trend, hiddenTrendModels);
+    releaseCharts.push(trendHandle.dispose);
+    bindTrendHandle(trendHandle);
+  } else {
+    bindTrendHandle(null);
+  }
+
+  const shareHost = boardSlot.querySelector(".model-share-canvas");
+  if (modelCharts.share.items.length > 0 && shareHost instanceof HTMLElement) {
+    const shareHandle = mountModelShareChart(shareHost, modelCharts.share);
+    releaseCharts.push(shareHandle.dispose);
+    bindShareHandle(shareHandle);
+  } else {
+    bindShareHandle(null);
+  }
 }
 
 function renderHeader(popoverSteady: boolean): HTMLElement {
@@ -438,6 +503,7 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
       sourceId = source.id;
       modelId = "all";
       openPopover = null;
+      resetModelChartUi();
       renderAll();
     });
     sources.append(button);
@@ -505,6 +571,7 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
       modelMenuItem("全部模型", modelId === "all", report ? formatWan(totalActive) : "", false, () => {
         modelId = "all";
         openPopover = null;
+        resetModelChartUi();
         renderAll();
       })
     );
@@ -520,6 +587,7 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
           modelMenuItem(model.id, modelId === model.id, formatWan(activeAmount), activeAmount === 0, () => {
             modelId = model.id;
             openPopover = null;
+            resetModelChartUi();
             renderAll();
           })
         );
@@ -1051,7 +1119,18 @@ function renderCalendar(): HTMLElement {
   return calendar;
 }
 
-function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
+interface BoardRenderResult {
+  board: HTMLElement;
+  bindTrendHandle: (handle: ModelTrendChartHandle | null) => void;
+  bindShareHandle: (handle: ModelShareChartHandle | null) => void;
+}
+
+function renderBoard(
+  counts: TokenCounts,
+  total: TokenCounts,
+  chartSpec: UsageChartSpec,
+  modelCharts: ModelChartsBundle
+): BoardRenderResult {
   const board = document.createElement("div");
   board.className = "board";
   const rate = hitRate(counts);
@@ -1119,7 +1198,6 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
   hit.append(label, bar);
 
   const chart = document.createElement("section");
-  const chartSpec = buildChartSpec();
   chart.className = chartSpec.kind === "heatmap" ? "usage-chart glass-card is-heatmap" : "usage-chart glass-card";
   chart.append(createRefractLayer());
   const chartTitle = document.createElement("h2");
@@ -1152,9 +1230,254 @@ function renderBoard(counts: TokenCounts, total: TokenCounts): HTMLElement {
     chart.append(legend);
   }
 
+  let bindTrendHandle: (handle: ModelTrendChartHandle | null) => void = () => {};
+  const shareCard = buildModelShareCard(modelCharts.share);
+
   if (banner) board.append(banner);
   board.append(hero, tiles, hit, chart);
-  return board;
+  if (modelCharts.trend !== null) {
+    const trendCard = buildModelTrendCard(modelCharts.trend);
+    bindTrendHandle = trendCard.bindHandle;
+    board.append(trendCard.section);
+  }
+  board.append(shareCard.section);
+
+  return {
+    board,
+    bindTrendHandle,
+    bindShareHandle: shareCard.bindHandle
+  };
+}
+
+function createModelToggleButton(
+  label: string,
+  expanded: boolean,
+  extraClass = ""
+): { button: HTMLButtonElement; labelNode: HTMLSpanElement } {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.className = `model-toggle-btn${extraClass ? ` ${extraClass}` : ""}${expanded ? " is-expanded" : ""}`;
+  button.setAttribute("aria-expanded", String(expanded));
+  const labelNode = document.createElement("span");
+  labelNode.textContent = label;
+  button.append(labelNode);
+  button.insertAdjacentHTML("beforeend", ICON_CHEVRON);
+  return { button, labelNode };
+}
+
+function buildModelTrendCard(spec: ModelTrendSpec): {
+  section: HTMLElement;
+  bindHandle: (handle: ModelTrendChartHandle | null) => void;
+} {
+  const section = document.createElement("section");
+  section.className = "usage-chart model-trend-card glass-card";
+  section.append(createRefractLayer());
+
+  const header = document.createElement("div");
+  header.className = "chart-header";
+  const title = document.createElement("h2");
+  title.textContent = spec.title;
+  header.append(title);
+  section.append(header);
+
+  if (spec.series.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "chart-empty";
+    empty.textContent = "当前时间段暂无模型用量";
+    section.append(empty);
+    return { section, bindHandle: () => {} };
+  }
+
+  let trendHandle: ModelTrendChartHandle | null = null;
+  const legend = document.createElement("div");
+  legend.className = "model-legend";
+  legend.setAttribute("role", "group");
+  legend.setAttribute("aria-label", "切换模型折线显隐");
+
+  const renderLegendItems = () => {
+    const visibleSeries = modelLegendExpanded
+      ? spec.series
+      : spec.series.slice(0, DEFAULT_VISIBLE_LEGEND);
+    const buttons = visibleSeries.map((seriesItem) => {
+      const hidden = hiddenTrendModels.has(seriesItem.id);
+      const itemBtn = document.createElement("button");
+      itemBtn.type = "button";
+      itemBtn.className = hidden ? "model-legend-item is-hidden" : "model-legend-item";
+      itemBtn.setAttribute("aria-pressed", String(!hidden));
+      itemBtn.title = seriesItem.id;
+
+      const dot = document.createElement("span");
+      dot.className = "model-dot";
+      dot.style.background = seriesItem.color;
+      dot.setAttribute("aria-hidden", "true");
+
+      const name = document.createElement("span");
+      name.className = "model-legend-label";
+      name.textContent = seriesItem.id;
+
+      itemBtn.append(dot, name);
+      itemBtn.addEventListener("click", () => {
+        if (hiddenTrendModels.has(seriesItem.id)) {
+          hiddenTrendModels.delete(seriesItem.id);
+        } else {
+          hiddenTrendModels.add(seriesItem.id);
+        }
+        const nowHidden = hiddenTrendModels.has(seriesItem.id);
+        itemBtn.classList.toggle("is-hidden", nowHidden);
+        itemBtn.setAttribute("aria-pressed", String(!nowHidden));
+        trendHandle?.setHiddenIds(hiddenTrendModels);
+      });
+      return itemBtn;
+    });
+    legend.replaceChildren(...buttons);
+  };
+
+  if (spec.series.length > DEFAULT_VISIBLE_LEGEND) {
+    const toggleLabel = () =>
+      modelLegendExpanded ? "收起" : `展开全部 (${spec.series.length})`;
+    const { button: toggleBtn, labelNode } = createModelToggleButton(
+      toggleLabel(),
+      modelLegendExpanded
+    );
+    toggleBtn.addEventListener("click", () => {
+      modelLegendExpanded = !modelLegendExpanded;
+      toggleBtn.classList.toggle("is-expanded", modelLegendExpanded);
+      toggleBtn.setAttribute("aria-expanded", String(modelLegendExpanded));
+      labelNode.textContent = toggleLabel();
+      renderLegendItems();
+    });
+    header.append(toggleBtn);
+  }
+
+  renderLegendItems();
+  const canvas = document.createElement("div");
+  canvas.className = "usage-chart-canvas model-trend-canvas";
+  section.append(legend, canvas);
+
+  return {
+    section,
+    bindHandle: (handle) => {
+      trendHandle = handle;
+    }
+  };
+}
+
+function buildModelShareCard(spec: ModelShareSpec): {
+  section: HTMLElement;
+  bindHandle: (handle: ModelShareChartHandle | null) => void;
+} {
+  const section = document.createElement("section");
+  section.className = "usage-chart model-share-card glass-card";
+  section.append(createRefractLayer());
+
+  const header = document.createElement("div");
+  header.className = "chart-header";
+  const title = document.createElement("h2");
+  title.textContent = spec.title;
+  header.append(title);
+  section.append(header);
+
+  if (spec.items.length === 0) {
+    const empty = document.createElement("p");
+    empty.className = "chart-empty";
+    empty.textContent = "当前时间段暂无模型用量";
+    section.append(empty);
+    return { section, bindHandle: () => {} };
+  }
+
+  let shareHandle: ModelShareChartHandle | null = null;
+  const body = document.createElement("div");
+  body.className = "model-share-body";
+
+  const visual = document.createElement("div");
+  visual.className = "model-share-visual";
+  const canvas = document.createElement("div");
+  canvas.className = "model-share-canvas";
+  const center = document.createElement("div");
+  center.className = "model-share-center";
+  const centerValue = document.createElement("strong");
+  centerValue.textContent = spec.totalLabel;
+  const centerUnit = document.createElement("span");
+  centerUnit.textContent = "tokens";
+  center.append(centerValue, centerUnit);
+  visual.append(canvas, center);
+
+  const listWrap = document.createElement("div");
+  listWrap.className = "model-share-list-wrap";
+  const list = document.createElement("div");
+  list.className = "model-share-list";
+  listWrap.append(list);
+
+  const renderListItems = () => {
+    const visibleItems = modelListExpanded
+      ? spec.items
+      : spec.items.slice(0, DEFAULT_VISIBLE_SHARE_MODELS);
+    const rows = visibleItems.map((item, index) => {
+      const row = document.createElement("div");
+      row.className = "model-share-item";
+      row.title = item.id;
+
+      const main = document.createElement("div");
+      main.className = "model-share-item-main";
+
+      const nameRow = document.createElement("div");
+      nameRow.className = "model-share-item-name-row";
+      const dot = document.createElement("span");
+      dot.className = "model-dot";
+      dot.style.background = item.color;
+      dot.setAttribute("aria-hidden", "true");
+      const name = document.createElement("span");
+      name.className = "model-share-item-name";
+      name.textContent = item.id;
+      nameRow.append(dot, name);
+
+      const tokens = document.createElement("span");
+      tokens.className = "model-share-item-tokens";
+      tokens.textContent = item.tokensLabel;
+
+      main.append(nameRow, tokens);
+
+      const pct = document.createElement("span");
+      pct.className = "model-share-item-pct";
+      pct.textContent = item.shareLabel;
+
+      row.append(main, pct);
+      row.addEventListener("mouseenter", () => shareHandle?.highlight(index));
+      row.addEventListener("mouseleave", () => shareHandle?.downplay(index));
+      return row;
+    });
+    list.replaceChildren(...rows);
+  };
+
+  renderListItems();
+
+  if (spec.items.length > DEFAULT_VISIBLE_SHARE_MODELS) {
+    const toggleLabel = () =>
+      modelListExpanded ? "收起" : `展开全部（共 ${spec.items.length} 个）`;
+    const { button: toggleBtn, labelNode } = createModelToggleButton(
+      toggleLabel(),
+      modelListExpanded,
+      "model-list-toggle"
+    );
+    toggleBtn.addEventListener("click", () => {
+      modelListExpanded = !modelListExpanded;
+      toggleBtn.classList.toggle("is-expanded", modelListExpanded);
+      toggleBtn.setAttribute("aria-expanded", String(modelListExpanded));
+      labelNode.textContent = toggleLabel();
+      renderListItems();
+    });
+    listWrap.append(toggleBtn);
+  }
+
+  body.append(visual, listWrap);
+  section.append(body);
+
+  return {
+    section,
+    bindHandle: (handle) => {
+      shareHandle = handle;
+    }
+  };
 }
 
 function buildChartSpec(): UsageChartSpec {
@@ -1190,6 +1513,21 @@ function buildChartSpec(): UsageChartSpec {
     labels: days.map(labelDay),
     values: days.map(dayTotal)
   };
+}
+
+function buildModelCharts(): ModelChartsBundle {
+  const { start, end } = resolvedRange(appliedFilter);
+  const calendarDays = appliedFilter.preset === "all" ? [] : eachDay(start, end);
+  return buildModelChartsData({
+    preset: appliedFilter.preset,
+    start,
+    end,
+    activeDays: activeDays(),
+    calendarDays,
+    labelDay,
+    getModelsForDays: (days) => filteredModels(days),
+    dark: theme === "dark"
+  });
 }
 
 function hourlyTotals(): number[] {
