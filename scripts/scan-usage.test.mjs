@@ -5,7 +5,7 @@ import path from "node:path";
 import test from "node:test";
 import zlib from "node:zlib";
 import { loadModelPricing } from "./model-pricing.mjs";
-import { findModelPrice, modelCost, normalizeModelId } from "./pricing-rules.mjs";
+import { canonicalModelId, findModelPrice, modelCost, normalizeModelId } from "./pricing-rules.mjs";
 import {
   chooseDshSessionFiles,
   decompressDshLog,
@@ -540,5 +540,77 @@ test("findModelPrice handles orchestrators, free models, and unpriced variants",
     "gemini-pro-default"
   ]) {
     assert.equal(findModelPrice(unpriced, pricing), null);
+  }
+});
+
+test("canonicalModelId merges thinking-level variants while keeping distinct models separate", async () => {
+  const pricing = await loadModelPricing();
+
+  // Reported Gemini 4 Hydrogen variants collapse together
+  assert.equal(canonicalModelId("Gemini 4 Hydrogen (Medium)", pricing), "gemini-4-hydrogen");
+  assert.equal(canonicalModelId("Gemini 4 Hydrogen (High)", pricing), "gemini-4-hydrogen");
+  assert.equal(canonicalModelId("gemini-4-hydrogen", pricing), "gemini-4-hydrogen");
+  assert.equal(canonicalModelId("gemini-4-hydrogen-tiered-high", pricing), "gemini-4-hydrogen");
+
+  // Claude variants collapse to base keys
+  assert.equal(canonicalModelId("claude-sonnet-5-5-medium", pricing), "claude-sonnet-5-5");
+  assert.equal(canonicalModelId("claude-opus-5-5-medium", pricing), "claude-opus-5-5");
+  assert.equal(canonicalModelId("Claude Opus 4.6 (Thinking)", pricing), "claude-opus-4-6");
+  assert.equal(canonicalModelId("claude-opus-4-6-thinking", pricing), "claude-opus-4-6");
+  assert.equal(canonicalModelId("claude-opus-4-6-20260206", pricing), "claude-opus-4-6");
+
+  // GPT & Codex effort variants collapse to base keys without stripping -max
+  assert.equal(canonicalModelId("GPT-6.3 Astra (High)", pricing), "gpt-6.3-astra");
+  assert.equal(canonicalModelId("gpt-6.3-astra-high", pricing), "gpt-6.3-astra");
+  assert.equal(canonicalModelId("gpt-5.2-high", pricing), "gpt-5.2");
+  assert.equal(canonicalModelId("gpt-5.2-xhigh", pricing), "gpt-5.2");
+  assert.equal(canonicalModelId("gpt-5-codex-medium", pricing), "gpt-5-codex");
+  assert.equal(canonicalModelId("gpt-5.1-codex-max", pricing), "gpt-5.1-codex-max");
+  assert.equal(canonicalModelId("gpt-5.1-codex-max-high", pricing), "gpt-5.1-codex-max");
+  assert.equal(canonicalModelId("gpt-5.1-codex-max-xhigh", pricing), "gpt-5.1-codex-max");
+
+  // Distinct native-suffixed models stay untouched
+  for (const distinct of [
+    "qwen4-max",
+    "kimi-k2-thinking",
+    "devstral-medium",
+    "magistral-medium",
+    "grok-4.7-build-fast",
+    "grok-4-1-fast-reasoning",
+    "grok-4-1-fast-non-reasoning"
+  ]) {
+    assert.equal(canonicalModelId(distinct, pricing), distinct);
+  }
+
+  // Unpriced effort variants still collapse consistently
+  assert.equal(canonicalModelId("custom-model-high", pricing), "custom-model");
+  assert.equal(canonicalModelId("Custom Model (Medium)", pricing), "custom-model");
+
+  // Cost invariance across every key in model-prices.json plus extra test variants
+  const samples = [
+    ...Object.keys(pricing),
+    "Gemini 4 Hydrogen (Medium)",
+    "Gemini 4 Hydrogen (High)",
+    "gemini-4-hydrogen-tiered-high",
+    "claude-sonnet-5-5-medium",
+    "claude-opus-5-5-medium",
+    "Claude Opus 4.6 (Thinking)",
+    "claude-opus-4-6-thinking",
+    "GPT-6.3 Astra (High)",
+    "gpt-6.3-astra-high",
+    "gpt-5.1-codex-max-high",
+    "gpt-5.1-codex-max-xhigh",
+    "gemini-pro-orchestrator-neon",
+    "hy4-flash-free",
+    "demo-model-free-high",
+    "custom-model-high",
+    "Custom Model (Medium)"
+  ];
+  for (const modelId of samples) {
+    assert.deepEqual(
+      findModelPrice(canonicalModelId(modelId, pricing), pricing),
+      findModelPrice(modelId, pricing),
+      `price mismatch after canonicalizing ${modelId}`
+    );
   }
 });

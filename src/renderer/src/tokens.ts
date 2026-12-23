@@ -117,7 +117,27 @@ export function formatExact(value: number): string {
   return new Intl.NumberFormat("zh-CN").format(value);
 }
 
-export { findModelPrice, modelCost, normalizeModelId } from "../../../scripts/pricing-rules.mjs";
+import { canonicalModelId } from "../../../scripts/pricing-rules.mjs";
+
+export { canonicalModelId, findModelPrice, modelCost, normalizeModelId } from "../../../scripts/pricing-rules.mjs";
+
+export function normalizeReportModels(report: UsageReport): UsageReport {
+  return {
+    ...report,
+    products: report.products.map((product) => {
+      const days: Record<string, ModelUsage[]> = {};
+      for (const [day, list] of Object.entries(product.days)) {
+        days[day] = sumModels([
+          list.map((model) => ({
+            id: canonicalModelId(model.id, report.pricing),
+            counts: model.counts
+          }))
+        ]);
+      }
+      return { ...product, days };
+    })
+  };
+}
 
 export function formatUsd(value: number): string {
   const digits = value >= 100 ? 0 : 2;

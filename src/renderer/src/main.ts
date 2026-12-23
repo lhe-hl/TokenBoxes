@@ -25,6 +25,7 @@ import {
   formatUsd,
   formatWan,
   modelCost,
+  normalizeReportModels,
   hitRate,
   productCounts,
   sumModels,
@@ -232,12 +233,12 @@ async function loadReport(): Promise<void> {
   try {
     if (window.widget?.getWeek) {
       // Electron (dev + packaged): the scan runs in the main process over IPC.
-      report = await window.widget.getWeek();
+      report = normalizeReportModels(await window.widget.getWeek());
     } else {
       // Plain browser against the vite dev server: keep the middleware path.
       const response = await fetch("/api/week");
       if (!response.ok) throw new Error(String(response.status));
-      report = (await response.json()) as UsageReport;
+      report = normalizeReportModels((await response.json()) as UsageReport);
     }
     const choices = availableModels();
     const modelReset = modelId !== "all" && !choices.some((model) => model.id === modelId);
