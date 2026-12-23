@@ -319,7 +319,7 @@ test("splitInclusiveInput and earliestDayAcross behave accurately", () => {
 
 test("loadModelPricing reads the bundled price table", async () => {
   const pricing = await loadModelPricing();
-  assert.equal(Object.keys(pricing).length, 247);
+  assert.equal(Object.keys(pricing).length, 251);
   assert.deepEqual(pricing["longcat-2.5"], {
     inputPerMillion: 0.3,
     outputPerMillion: 1.2,
@@ -612,5 +612,50 @@ test("canonicalModelId merges thinking-level variants while keeping distinct mod
       findModelPrice(modelId, pricing),
       `price mismatch after canonicalizing ${modelId}`
     );
+  }
+});
+
+test("model pricing includes gemini-helium, gemini-4-helium, claude-opus-5-6, and claude-sonnet-5-6", async () => {
+  const pricing = await loadModelPricing();
+
+  assert.deepEqual(pricing["claude-opus-5-6"], {
+    inputPerMillion: 4,
+    outputPerMillion: 20,
+    cacheReadPerMillion: 0.2,
+    cacheWritePerMillion: 5
+  });
+  assert.deepEqual(pricing["claude-sonnet-5-6"], {
+    inputPerMillion: 2,
+    outputPerMillion: 10,
+    cacheReadPerMillion: 0.1,
+    cacheWritePerMillion: 2.5
+  });
+  const heliumPrice = {
+    inputPerMillion: 1.5,
+    outputPerMillion: 7.5,
+    cacheReadPerMillion: 0.075,
+    cacheWritePerMillion: 0
+  };
+  assert.deepEqual(pricing["gemini-4-helium"], heliumPrice);
+  assert.deepEqual(pricing["gemini-helium"], heliumPrice);
+
+  for (const variant of ["Claude Opus 5.6 (Thinking)", "claude-opus-5.6", "claude-opus-5-6-medium"]) {
+    assert.equal(canonicalModelId(variant, pricing), "claude-opus-5-6");
+    assert.deepEqual(findModelPrice(variant, pricing), pricing["claude-opus-5-6"]);
+  }
+
+  for (const variant of ["Claude Sonnet 5.6 (High)", "claude-sonnet-5.6", "claude-sonnet-5-6-medium"]) {
+    assert.equal(canonicalModelId(variant, pricing), "claude-sonnet-5-6");
+    assert.deepEqual(findModelPrice(variant, pricing), pricing["claude-sonnet-5-6"]);
+  }
+
+  for (const variant of ["Gemini 4 Helium (High)", "gemini-4-helium"]) {
+    assert.equal(canonicalModelId(variant, pricing), "gemini-4-helium");
+    assert.deepEqual(findModelPrice(variant, pricing), heliumPrice);
+  }
+
+  for (const variant of ["Gemini Helium (Medium)", "gemini-helium-high"]) {
+    assert.equal(canonicalModelId(variant, pricing), "gemini-helium");
+    assert.deepEqual(findModelPrice(variant, pricing), heliumPrice);
   }
 });
