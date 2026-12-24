@@ -244,23 +244,30 @@ function dismissPrismIntro(): void {
   if (introDismissed) return;
   introDismissed = true;
   const intro = document.querySelector<HTMLElement>(".prism-intro");
-  if (!intro) return;
+  if (!intro) {
+    document.body.classList.remove("is-booting");
+    return;
+  }
   if (reducedMotionQuery.matches) {
+    document.body.classList.remove("is-booting");
     intro.remove();
     return;
   }
   const waitMs = Math.max(0, INTRO_MIN_MS - (performance.now() - introStartedAt));
   window.setTimeout(() => {
+    document.body.classList.remove("is-booting");
     window.requestAnimationFrame(() => {
-      let removed = false;
-      const cleanup = () => {
-        if (removed) return;
-        removed = true;
-        intro.remove();
-      };
-      intro.addEventListener("transitionend", cleanup, { once: true });
-      intro.classList.add("is-leaving");
-      window.setTimeout(cleanup, 320);
+      window.requestAnimationFrame(() => {
+        let removed = false;
+        const cleanup = () => {
+          if (removed) return;
+          removed = true;
+          intro.remove();
+        };
+        intro.addEventListener("transitionend", cleanup, { once: true });
+        intro.classList.add("is-leaving");
+        window.setTimeout(cleanup, 320);
+      });
     });
   }, waitMs);
 }

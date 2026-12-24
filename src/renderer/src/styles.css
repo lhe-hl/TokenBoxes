@@ -358,7 +358,23 @@ body {
   overflow: hidden;
   background: var(--ambient-light-field);
   opacity: 1;
+  will-change: opacity;
+  contain: strict;
   transition: opacity 260ms cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+body.is-booting #app {
+  visibility: hidden;
+}
+
+body.is-booting #app .glass-card,
+body.is-booting #app .sources,
+body.is-booting #app .control-button,
+body.is-booting #app .refresh-combo,
+body.is-booting #app .window-button,
+body.is-booting #app .side-stats {
+  -webkit-backdrop-filter: none !important;
+  backdrop-filter: none !important;
 }
 
 .prism-intro.is-leaving {
@@ -379,7 +395,7 @@ body {
   100% { transform: translate3d(42%, 0, 0) skewX(-12deg); }
 }
 
-/* Edge-only SVG feTurbulence + feDisplacementMap liquid refraction (text stays 100% crisp) */
+/* Lightweight pure-CSS glass edge sheen (text stays 100% crisp, zero SVG filter overhead) */
 .glass-refract {
   position: absolute;
   inset: 0;
@@ -392,7 +408,6 @@ body {
   -webkit-mask-composite: xor;
   mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   mask-composite: exclude;
-  filter: url(#liquid-glass-refract);
   opacity: 0.72;
 }
 
