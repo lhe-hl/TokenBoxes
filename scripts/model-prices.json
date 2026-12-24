@@ -419,12 +419,6 @@
     "cacheReadPerMillion": 0.2,
     "cacheWritePerMillion": 0
   },
-  "gemini-4-helium": {
-    "inputPerMillion": 1.5,
-    "outputPerMillion": 7.5,
-    "cacheReadPerMillion": 0.075,
-    "cacheWritePerMillion": 0
-  },
   "gemini-4-hydrogen": {
     "inputPerMillion": 1.5,
     "outputPerMillion": 7.5,

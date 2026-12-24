@@ -63,10 +63,19 @@ const EFFORT_SUFFIXES = [
   "-none"
 ];
 
+const MODEL_ALIASES = Object.freeze({
+  "gemini-4-helium": "gemini-helium"
+});
+
+function applyModelAlias(id) {
+  return MODEL_ALIASES[id] ?? id;
+}
+
 function matchPriceKey(id, pricing) {
   if (!pricing || !id) return null;
-  if (pricing[id]) return id;
-  const dashed = id.replaceAll(".", "-");
+  const aliased = applyModelAlias(id);
+  if (pricing[aliased]) return aliased;
+  const dashed = applyModelAlias(aliased.replaceAll(".", "-"));
   if (pricing[dashed]) return dashed;
   return null;
 }
@@ -124,25 +133,22 @@ export function canonicalModelId(modelId, pricing) {
     if (!stripped) break;
     fallback = stripped;
   }
-  return fallback;
+  return applyModelAlias(fallback);
 }
 
 /** Look up per-million pricing for a model id, handling effort suffixes, orchestrator scaling, and free models. */
 export function findModelPrice(modelId, pricing) {
   if (!pricing) return null;
   const normalized = normalizeModelId(modelId);
-  const candidates = new Set([normalized, normalized.replaceAll(".", "-")]);
+  const initialKey = matchPriceKey(normalized, pricing);
+  if (initialKey !== null) return pricing[initialKey];
   let current = normalized;
   for (let index = 0; index < 4; index += 1) {
     const suffix = PRICE_SUFFIXES.find((item) => current.endsWith(item));
     if (!suffix) break;
     current = current.slice(0, -suffix.length).replace(DATE_SUFFIX_RE, "");
-    candidates.add(current);
-    candidates.add(current.replaceAll(".", "-"));
-  }
-  for (const candidate of candidates) {
-    const price = pricing[candidate];
-    if (price) return price;
+    const foundKey = matchPriceKey(current, pricing);
+    if (foundKey !== null) return pricing[foundKey];
   }
   if (
     normalized === ORCHESTRATOR_PREFIX ||
