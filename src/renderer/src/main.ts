@@ -10,13 +10,10 @@ import {
   type ModelShareSpec,
   type ModelTrendSpec
 } from "./model-charts";
-import {
-  mountModelShareChart,
-  mountModelTrendChart,
-  mountUsageChart,
-  type ModelShareChartHandle,
-  type ModelTrendChartHandle,
-  type UsageChartSpec
+import type {
+  ModelShareChartHandle,
+  ModelTrendChartHandle,
+  UsageChartSpec
 } from "./usage-chart";
 import {
   findModelPrice,
@@ -218,10 +215,80 @@ boardSlot.addEventListener("pointerout", (event) => {
 card.append(headerSlot, boardSlot);
 app.append(card);
 
+type ChartModule = typeof import("./usage-chart");
+
+const INTRO_MIN_MS = 520;
+const introStartedAt = performance.now();
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+let introDismissed = false;
+let chartModule: ChartModule | null = null;
+let chartModulePromise: Promise<ChartModule> | null = null;
+
+function loadChartModule(): Promise<ChartModule> {
+  if (chartModule) return Promise.resolve(chartModule);
+  if (!chartModulePromise) {
+    chartModulePromise = import("./usage-chart")
+      .then((mod) => {
+        chartModule = mod;
+        return mod;
+      })
+      .catch((error) => {
+        chartModulePromise = null;
+        throw error;
+      });
+  }
+  return chartModulePromise;
+}
+
+function dismissPrismIntro(): void {
+  if (introDismissed) return;
+  introDismissed = true;
+  const intro = document.querySelector<HTMLElement>(".prism-intro");
+  if (!intro) {
+    document.body.classList.remove("is-booting");
+    return;
+  }
+  if (reducedMotionQuery.matches) {
+    document.body.classList.remove("is-booting");
+    intro.remove();
+    return;
+  }
+  const waitMs = Math.max(0, INTRO_MIN_MS - (performance.now() - introStartedAt));
+  window.setTimeout(() => {
+    document.body.classList.remove("is-booting");
+    window.requestAnimationFrame(() => {
+      window.requestAnimationFrame(() => {
+        let removed = false;
+        const cleanup = () => {
+          if (removed) return;
+          removed = true;
+          intro.remove();
+        };
+        intro.addEventListener("transitionend", cleanup, { once: true });
+        intro.classList.add("is-leaving");
+        window.setTimeout(cleanup, 320);
+      });
+    });
+  }, waitMs);
+}
+
 renderHeaderSection();
-boardSlot.replaceChildren(message("正在读取本机记录"));
+void loadChartModule().catch(() => {
+  /* handled when loadReport awaits it */
+});
 void loadReport();
 scheduleRefresh();
+
+async function fetchReport(): Promise<UsageReport> {
+  if (window.widget?.getWeek) {
+    // Electron (dev + packaged): the scan runs in a worker thread over IPC.
+    return normalizeReportModels(await window.widget.getWeek());
+  }
+  // Plain browser against the vite dev server: keep the middleware path.
+  const response = await fetch("/api/week");
+  if (!response.ok) throw new Error(String(response.status));
+  return normalizeReportModels((await response.json()) as UsageReport);
+}
 
 async function loadReport(): Promise<void> {
   if (loading) {
@@ -231,15 +298,11 @@ async function loadReport(): Promise<void> {
   loading = true;
   syncRefreshSpinState();
   try {
-    if (window.widget?.getWeek) {
-      // Electron (dev + packaged): the scan runs in the main process over IPC.
-      report = normalizeReportModels(await window.widget.getWeek());
-    } else {
-      // Plain browser against the vite dev server: keep the middleware path.
-      const response = await fetch("/api/week");
-      if (!response.ok) throw new Error(String(response.status));
-      report = normalizeReportModels((await response.json()) as UsageReport);
-    }
+    const [nextReport] = await Promise.all([
+      fetchReport(),
+      loadChartModule()
+    ]);
+    report = nextReport;
     const choices = availableModels();
     const modelReset = modelId !== "all" && !choices.some((model) => model.id === modelId);
     if (modelReset) {
@@ -255,6 +318,7 @@ async function loadReport(): Promise<void> {
   } finally {
     loading = false;
     syncRefreshSpinState();
+    dismissPrismIntro();
     if (refreshQueued) {
       refreshQueued = false;
       void loadReport();
@@ -400,14 +464,15 @@ function renderBoardSection(): void {
   );
   boardSlot.replaceChildren(board);
 
+  const charts = chartModule;
   const usageHost = boardSlot.querySelector(".usage-chart-canvas:not(.model-trend-canvas)");
-  if (usageHost instanceof HTMLElement) {
-    releaseCharts.push(mountUsageChart(usageHost, chartSpec));
+  if (charts && usageHost instanceof HTMLElement) {
+    releaseCharts.push(charts.mountUsageChart(usageHost, chartSpec));
   }
 
   const trendHost = boardSlot.querySelector(".model-trend-canvas");
-  if (modelCharts.trend && modelCharts.trend.series.length > 0 && trendHost instanceof HTMLElement) {
-    const trendHandle = mountModelTrendChart(trendHost, modelCharts.trend, hiddenTrendModels);
+  if (charts && modelCharts.trend && modelCharts.trend.series.length > 0 && trendHost instanceof HTMLElement) {
+    const trendHandle = charts.mountModelTrendChart(trendHost, modelCharts.trend, hiddenTrendModels);
     releaseCharts.push(trendHandle.dispose);
     bindTrendHandle(trendHandle);
   } else {
@@ -415,8 +480,8 @@ function renderBoardSection(): void {
   }
 
   const shareHost = boardSlot.querySelector(".model-share-canvas");
-  if (modelCharts.share.items.length > 0 && shareHost instanceof HTMLElement) {
-    const shareHandle = mountModelShareChart(shareHost, modelCharts.share);
+  if (charts && modelCharts.share.items.length > 0 && shareHost instanceof HTMLElement) {
+    const shareHandle = charts.mountModelShareChart(shareHost, modelCharts.share);
     releaseCharts.push(shareHandle.dispose);
     bindShareHandle(shareHandle);
   } else {

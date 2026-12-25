@@ -1,16 +1,72 @@
 const { app, BrowserWindow, ipcMain, nativeTheme } = require("electron");
 const path = require("node:path");
+const { Worker } = require("node:worker_threads");
 
 const DEV_URL = "http://127.0.0.1:1212";
 
 app.setAppUserModelId("local.tokenboxes.widget");
 
-// The scan runs inside the main process: spawning process.execPath would just
-// launch another app instance once packaged.
-ipcMain.handle("widget:week", async () => {
-  const { runScan } = await import("../scripts/scan-usage.mjs");
-  return runScan();
-});
+// Run the scan in a worker thread so synchronous SQLite/file IO never stalls
+// window compositing or the prism loading animation.
+let scanWorker = null;
+let scanRequestId = 0;
+let inFlightScan = null;
+const pendingScans = new Map();
+
+function rejectPendingScans(error) {
+  for (const { reject } of pendingScans.values()) {
+    reject(error);
+  }
+  pendingScans.clear();
+  inFlightScan = null;
+}
+
+function getScanWorker() {
+  if (scanWorker) return scanWorker;
+  const worker = new Worker(path.join(__dirname, "scan-worker.mjs"));
+  worker.on("message", (msg) => {
+    const entry = pendingScans.get(msg?.id);
+    if (!entry) return;
+    pendingScans.delete(msg.id);
+    if (msg.ok) {
+      entry.resolve(msg.data);
+    } else {
+      entry.reject(new Error(msg.error || "scan failed"));
+    }
+  });
+  worker.on("error", (error) => {
+    if (scanWorker === worker) scanWorker = null;
+    rejectPendingScans(error);
+  });
+  worker.on("exit", (code) => {
+    if (scanWorker === worker) scanWorker = null;
+    if (pendingScans.size > 0) {
+      rejectPendingScans(new Error(`scan worker exited with code ${code}`));
+    }
+  });
+  scanWorker = worker;
+  return worker;
+}
+
+function runScanInWorker() {
+  if (inFlightScan) return inFlightScan;
+  const id = (scanRequestId += 1);
+  const promise = new Promise((resolve, reject) => {
+    pendingScans.set(id, { resolve, reject });
+    try {
+      getScanWorker().postMessage({ id });
+    } catch (error) {
+      pendingScans.delete(id);
+      reject(error);
+    }
+  }).finally(() => {
+    if (inFlightScan === promise) inFlightScan = null;
+  });
+  inFlightScan = promise;
+  return promise;
+}
+
+ipcMain.handle("widget:week", () => runScanInWorker());
 
 function createWindow() {
   const window = new BrowserWindow({
@@ -18,7 +74,7 @@ function createWindow() {
     height: 720,
     minWidth: 760,
     minHeight: 560,
-    show: true,
+    show: false,
     frame: false,
     thickFrame: true,
     transparent: false,
@@ -40,14 +96,6 @@ function createWindow() {
   window.once("ready-to-show", () => {
     window.show();
     window.focus();
-    setTimeout(() => {
-      if (!window.isDestroyed()) {
-        if (window.isMinimized()) window.restore();
-        window.show();
-        window.moveTop();
-        window.focus();
-      }
-    }, 150);
   });
   window.webContents.on("did-fail-load", (_e, code, desc) => {
     console.error("did-fail-load:", code, desc);
@@ -74,6 +122,14 @@ app.whenReady().then(() => {
   app.on("activate", () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
   });
+});
+
+app.on("before-quit", () => {
+  if (scanWorker) {
+    const worker = scanWorker;
+    scanWorker = null;
+    void worker.terminate();
+  }
 });
 
 app.on("window-all-closed", () => {
