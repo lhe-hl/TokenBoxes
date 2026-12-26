@@ -190,8 +190,7 @@ if (!app) throw new Error("Missing #app");
 
 let report: UsageReport | null = null;
 let activeView: ViewId = "stats";
-let sourceId = "all";
-let lastSourceIndex: number | null = null;
+let sourceId: (typeof SOURCES)[number]["id"] = "all";
 let lastPresetIndex: number | null = null;
 let pendingThumbFlips: Array<{ thumb: HTMLElement; varName: string; targetIndex: number }> = [];
 let pendingMonthFlip: { direction: number; oldGrid: HTMLElement } | null = null;
@@ -249,6 +248,31 @@ const viewSwitcher = createWaterDropletSegmented<ViewId>({
   initialId: activeView,
   reducedMotionQuery,
   onChange: (nextView) => switchActiveView(nextView)
+});
+
+const sourceSwitcher = createWaterDropletSegmented<(typeof SOURCES)[number]["id"]>({
+  ariaLabel: "来源筛选",
+  tabs: SOURCES.map((source) => ({
+    id: source.id,
+    label: source.label,
+    html: source.iconHtml,
+    tooltip: source.label
+  })),
+  initialId: sourceId,
+  reducedMotionQuery,
+  rootClass: "sources",
+  thumbClass: "source-thumb",
+  itemClass: "source",
+  activeClass: "is-selected",
+  emitOnSame: true,
+  onChange: (nextSource) => {
+    if (nextSource === sourceId && openPopover === null) return;
+    sourceId = nextSource;
+    modelId = "all";
+    openPopover = null;
+    resetModelChartUi();
+    renderAll();
+  }
 });
 
 const card = document.createElement("section");
@@ -356,6 +380,7 @@ function dismissPrismIntro(): void {
   if (reducedMotionQuery.matches) {
     document.body.classList.remove("is-booting");
     viewSwitcher.snap();
+    sourceSwitcher.snap();
     intro.remove();
     return;
   }
@@ -363,6 +388,7 @@ function dismissPrismIntro(): void {
   window.setTimeout(() => {
     document.body.classList.remove("is-booting");
     viewSwitcher.snap();
+    sourceSwitcher.snap();
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         let removed = false;
@@ -696,6 +722,7 @@ function renderHeaderSection(): void {
   nodes.push(renderToolbar(popoverSteady));
   toolbarSlot.replaceChildren(...nodes);
   viewSwitcher.snap();
+  sourceSwitcher.snap();
   applyPendingEffects();
   syncRefreshSpinState();
 }
@@ -803,46 +830,6 @@ function renderToolbar(popoverSteady: boolean): HTMLElement {
     return renderQuotaToolbar();
   }
 
-  const sources = document.createElement("div");
-  sources.className = "sources";
-  sources.setAttribute("role", "tablist");
-  sources.setAttribute("aria-label", "来源筛选");
-
-  const selectedIndex = SOURCES.findIndex((source) => source.id === sourceId);
-  const thumb = document.createElement("span");
-  thumb.className = "source-thumb";
-  thumb.setAttribute("aria-hidden", "true");
-  const fromIndex =
-    lastSourceIndex !== null && lastSourceIndex !== selectedIndex
-      ? lastSourceIndex
-      : selectedIndex;
-  if (fromIndex !== selectedIndex) {
-    queueThumbFlip(thumb, "--thumb-index", fromIndex, selectedIndex);
-  } else {
-    thumb.style.setProperty("--thumb-index", String(fromIndex));
-  }
-  sources.append(thumb);
-  lastSourceIndex = selectedIndex;
-
-  for (const source of SOURCES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-selected", String(source.id === sourceId));
-    button.setAttribute("aria-label", source.label);
-    button.dataset.tooltip = source.label;
-    button.className = source.id === sourceId ? "source is-selected" : "source";
-    button.innerHTML = source.iconHtml;
-    button.addEventListener("click", () => {
-      sourceId = source.id;
-      modelId = "all";
-      openPopover = null;
-      resetModelChartUi();
-      renderAll();
-    });
-    sources.append(button);
-  }
-
   const modelControl = renderModelControl(popoverSteady);
   const refreshControl = renderRefreshControl(popoverSteady);
   const dateControl = renderDateControl(popoverSteady);
@@ -852,7 +839,7 @@ function renderToolbar(popoverSteady: boolean): HTMLElement {
   const trailing = document.createElement("div");
   trailing.className = "toolbar-end";
   trailing.append(refreshControl, dateControl);
-  toolbar.append(sources, modelControl, trailing);
+  toolbar.append(sourceSwitcher.el, modelControl, trailing);
   return toolbar;
 }
 

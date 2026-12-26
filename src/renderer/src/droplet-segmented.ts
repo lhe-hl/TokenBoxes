@@ -1,6 +1,8 @@
 export interface DropletTabOption<T extends string> {
   id: T;
   label: string;
+  html?: string;
+  tooltip?: string;
 }
 
 export interface DropletSegmentedControl<T extends string> {
@@ -21,14 +23,24 @@ export function createWaterDropletSegmented<T extends string>(options: {
   initialId: T;
   reducedMotionQuery: MediaQueryList;
   onChange: (id: T) => void;
+  rootClass?: string;
+  thumbClass?: string;
+  itemClass?: string;
+  activeClass?: string;
+  emitOnSame?: boolean;
 }): DropletSegmentedControl<T> {
+  const rootClass = options.rootClass ?? "droplet-segmented";
+  const thumbClass = options.thumbClass ?? "water-thumb";
+  const itemClass = options.itemClass ?? "seg-pill";
+  const activeClass = options.activeClass ?? "is-active";
+
   const rootEl = document.createElement("div");
-  rootEl.className = "droplet-segmented";
+  rootEl.className = rootClass;
   rootEl.setAttribute("role", "tablist");
   rootEl.setAttribute("aria-label", options.ariaLabel);
 
   const thumbEl = document.createElement("span");
-  thumbEl.className = "water-thumb";
+  thumbEl.className = thumbClass;
   thumbEl.setAttribute("aria-hidden", "true");
   rootEl.append(thumbEl);
 
@@ -100,7 +112,7 @@ export function createWaterDropletSegmented<T extends string>(options: {
 
     for (const [tabId, btn] of buttonMap.entries()) {
       const isActive = tabId === id;
-      btn.classList.toggle("is-active", isActive);
+      btn.classList.toggle(activeClass, isActive);
       btn.setAttribute("aria-selected", String(isActive));
     }
 
@@ -119,7 +131,7 @@ export function createWaterDropletSegmented<T extends string>(options: {
       }
     }
 
-    if (emit && changed) {
+    if (emit && (changed || options.emitOnSame)) {
       options.onChange(id);
     }
   };
@@ -127,11 +139,19 @@ export function createWaterDropletSegmented<T extends string>(options: {
   for (const item of options.tabs) {
     const btn = document.createElement("button");
     btn.type = "button";
-    btn.role = "tab";
+    btn.setAttribute("role", "tab");
     const isActive = item.id === options.initialId;
-    btn.className = isActive ? "seg-pill is-active" : "seg-pill";
+    btn.className = isActive ? `${itemClass} ${activeClass}` : itemClass;
     btn.setAttribute("aria-selected", String(isActive));
-    btn.textContent = item.label;
+    if (item.tooltip) {
+      btn.setAttribute("aria-label", item.tooltip);
+      btn.dataset.tooltip = item.tooltip;
+    }
+    if (item.html !== undefined) {
+      btn.innerHTML = item.html;
+    } else {
+      btn.textContent = item.label;
+    }
     btn.addEventListener("click", () => selectTab(item.id, true, true));
     buttonMap.set(item.id, btn);
     rootEl.append(btn);
