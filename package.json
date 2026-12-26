@@ -12,7 +12,7 @@
     "build": "vite build",
     "dist": "npm run build && electron-builder --win portable",
     "typecheck": "tsc --noEmit",
-    "test": "node --test scripts/scan-usage.test.mjs"
+    "test": "node --test scripts/scan-usage.test.mjs scripts/scan-quota.test.mjs"
   },
   "build": {
     "appId": "local.tokenboxes.widget",

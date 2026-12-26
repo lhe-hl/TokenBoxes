@@ -68,6 +68,52 @@ function runScanInWorker() {
 
 ipcMain.handle("widget:week", () => runScanInWorker());
 
+let quotaModulePromise = null;
+const inFlightQuotas = new Map();
+
+function loadQuotaModule() {
+  if (!quotaModulePromise) {
+    const moduleUrl = require("node:url").pathToFileURL(
+      path.join(__dirname, "..", "scripts", "scan-quota.mjs")
+    ).href;
+    quotaModulePromise = import(moduleUrl).catch((error) => {
+      quotaModulePromise = null;
+      throw error;
+    });
+  }
+  return quotaModulePromise;
+}
+
+function normalizeQuotaOptions(options) {
+  const source =
+    options?.source === "codex" || options?.source === "antigravity"
+      ? options.source
+      : "all";
+  return {
+    source,
+    force: Boolean(options?.force),
+    cacheOnly: Boolean(options?.cacheOnly)
+  };
+}
+
+ipcMain.handle("widget:quota", async (_event, rawOptions) => {
+  const options = normalizeQuotaOptions(rawOptions);
+  const mod = await loadQuotaModule();
+  if (options.cacheOnly) {
+    return mod.fetchQuota(options);
+  }
+  const dedupKey = `${options.source}:${options.force ? "force" : "auto"}`;
+  const existing = inFlightQuotas.get(dedupKey);
+  if (existing) return existing;
+  const promise = Promise.resolve(mod.fetchQuota(options)).finally(() => {
+    if (inFlightQuotas.get(dedupKey) === promise) {
+      inFlightQuotas.delete(dedupKey);
+    }
+  });
+  inFlightQuotas.set(dedupKey, promise);
+  return promise;
+});
+
 function createWindow() {
   const window = new BrowserWindow({
     width: 980,

@@ -24,6 +24,25 @@ export default defineConfig({
             response.end(Buffer.concat(chunks));
           });
         });
+        server.middlewares.use("/api/quota", (request, response) => {
+          const parsedUrl = new URL(request.url || "/", "http://127.0.0.1");
+          const source = parsedUrl.searchParams.get("source") || "all";
+          const args = ["scripts/scan-quota.mjs", `--source=${source}`];
+          if (parsedUrl.searchParams.get("force") === "1") args.push("--force");
+          if (parsedUrl.searchParams.get("cacheOnly") === "1") args.push("--cache-only");
+          const child = spawn(process.execPath, args, { cwd: projectRoot });
+          const chunks: Buffer[] = [];
+          child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
+          child.on("close", (code) => {
+            if (code !== 0) {
+              response.statusCode = 500;
+              response.end(JSON.stringify({ error: "quota scan failed" }));
+              return;
+            }
+            response.setHeader("content-type", "application/json");
+            response.end(Buffer.concat(chunks));
+          });
+        });
       }
     }
   ],

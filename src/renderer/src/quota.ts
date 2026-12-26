@@ -1,0 +1,510 @@
+export type QuotaSourceId = "codex" | "antigravity";
+
+export interface QuotaBucket {
+  id: string;
+  label: string;
+  window: "5h" | "weekly" | "other";
+  windowMinutes?: number | null;
+  remainingPercent: number;
+  usedPercent: number;
+  resetsAt: string | null;
+  description?: string | null;
+}
+
+export interface QuotaGroup {
+  id: string;
+  name: string;
+  subtitle?: string | null;
+  buckets: QuotaBucket[];
+}
+
+export interface QuotaExtraInfo {
+  creditsBalance?: string | null;
+  hasCredits?: boolean;
+  unlimited?: boolean;
+  resetCreditsAvailable?: number | null;
+}
+
+export interface SourceQuota {
+  id: QuotaSourceId;
+  name: string;
+  status: "ready" | "missing" | "error";
+  origin: "live" | "snapshot" | "none";
+  planType?: string | null;
+  fetchedAt: string;
+  snapshotAt?: string | null;
+  groups: QuotaGroup[];
+  extra?: QuotaExtraInfo | null;
+  errorMessage?: string | null;
+  cached?: boolean;
+}
+
+export interface QuotaQueryOptions {
+  source?: QuotaSourceId | "all";
+  force?: boolean;
+  cacheOnly?: boolean;
+}
+
+export interface QuotaBatchResponse {
+  updatedAt: string | null;
+  sources: Partial<Record<QuotaSourceId, SourceQuota>>;
+}
+
+export interface QuotaCardState {
+  loading: boolean;
+  data: SourceQuota | null;
+}
+
+export const QUOTA_SOURCE_ORDER: readonly QuotaSourceId[] = ["codex", "antigravity"];
+
+export const QUOTA_SOURCE_META: Record<
+  QuotaSourceId,
+  { name: string; loadingHint: string; missingHint: string }
+> = {
+  codex: {
+    name: "Codex",
+    loadingHint: "正在通过 Codex 本地服务查询实时配额…",
+    missingHint: "未检测到 Codex 客户端或本地会话记录"
+  },
+  antigravity: {
+    name: "Antigravity",
+    loadingHint: "正在通过 agy CLI 查询实时配额（首次冷启动约需 15 秒）…",
+    missingHint: "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额"
+  }
+};
+
+function pad2(value: number): string {
+  return String(value).padStart(2, "0");
+}
+
+export function formatTimeShort(iso: string | null | undefined, nowMs = Date.now()): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  const now = new Date(nowMs);
+  const sameDay =
+    date.getFullYear() === now.getFullYear() &&
+    date.getMonth() === now.getMonth() &&
+    date.getDate() === now.getDate();
+  if (sameDay) {
+    return `${pad2(date.getHours())}:${pad2(date.getMinutes())}:${pad2(date.getSeconds())}`;
+  }
+  return `${date.getMonth() + 1}/${date.getDate()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+export function formatSnapshotClock(iso: string | null | undefined): string | null {
+  if (!iso) return null;
+  const ms = Date.parse(iso);
+  if (!Number.isFinite(ms)) return null;
+  const date = new Date(ms);
+  return `${date.getMonth() + 1}/${date.getDate()} ${pad2(date.getHours())}:${pad2(date.getMinutes())}`;
+}
+
+function formatResetClock(resetMs: number, nowMs: number): string {
+  const reset = new Date(resetMs);
+  const todayStart = new Date(nowMs);
+  todayStart.setHours(0, 0, 0, 0);
+  const resetDayStart = new Date(resetMs);
+  resetDayStart.setHours(0, 0, 0, 0);
+  const dayDiff = Math.round((resetDayStart.getTime() - todayStart.getTime()) / 86_400_000);
+  const hm = `${pad2(reset.getHours())}:${pad2(reset.getMinutes())}`;
+  if (dayDiff === 0) return `今天 ${hm}`;
+  if (dayDiff === 1) return `明天 ${hm}`;
+  if (dayDiff === -1) return `昨天 ${hm}`;
+  return `${reset.getMonth() + 1}/${reset.getDate()} ${hm}`;
+}
+
+function formatCountdown(diffMs: number): string {
+  const totalMinutes = Math.max(0, Math.round(diffMs / 60_000));
+  if (totalMinutes < 1) return "即将重置";
+  const days = Math.floor(totalMinutes / 1440);
+  const hours = Math.floor((totalMinutes % 1440) / 60);
+  const minutes = totalMinutes % 60;
+  if (days > 0) {
+    return hours > 0 ? `${days} 天 ${hours} 小时后` : `${days} 天后`;
+  }
+  if (hours > 0) {
+    return minutes > 0 ? `${hours} 小时 ${minutes} 分后` : `${hours} 小时后`;
+  }
+  return `${minutes} 分钟后`;
+}
+
+export function formatResetLabel(
+  bucket: QuotaBucket,
+  origin: SourceQuota["origin"],
+  nowMs = Date.now()
+): { text: string; expired: boolean } {
+  if (!bucket.resetsAt) {
+    return {
+      text: bucket.remainingPercent >= 100 ? "满额可用" : "暂无重置时间",
+      expired: false
+    };
+  }
+  const resetMs = Date.parse(bucket.resetsAt);
+  if (!Number.isFinite(resetMs)) {
+    return { text: "暂无重置时间", expired: false };
+  }
+  const clock = formatResetClock(resetMs, nowMs);
+  if (resetMs <= nowMs) {
+    return origin === "snapshot"
+      ? { text: `${clock} · 已过重置时间`, expired: true }
+      : { text: `${clock} · 即将刷新`, expired: false };
+  }
+  return {
+    text: `${clock} 重置 · ${formatCountdown(resetMs - nowMs)}`,
+    expired: false
+  };
+}
+
+export function formatQuotaPercent(value: number): string {
+  const clamped = Math.min(100, Math.max(0, Number(value) || 0));
+  if (clamped > 0 && clamped < 1) return `${clamped.toFixed(1)}%`;
+  return `${Math.round(clamped)}%`;
+}
+
+export function quotaTone(
+  remainingPercent: number,
+  expired: boolean
+): "healthy" | "warning" | "critical" | "reset" {
+  if (expired) return "reset";
+  if (remainingPercent > 50) return "healthy";
+  if (remainingPercent > 20) return "warning";
+  return "critical";
+}
+
+function formatPlanLabel(planType: string | null | undefined): string | null {
+  if (!planType) return null;
+  const trimmed = planType.trim();
+  if (!trimmed) return null;
+  const lower = trimmed.toLowerCase();
+  const known: Record<string, string> = {
+    plus: "Plus",
+    pro: "Pro",
+    team: "Team",
+    enterprise: "Enterprise",
+    free: "Free",
+    ultra: "Ultra"
+  };
+  return known[lower] ?? trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
+}
+
+function originBadgeText(data: SourceQuota): { text: string; kind: "live" | "snapshot" | "cached" } {
+  if (data.origin === "snapshot") {
+    const clock = formatSnapshotClock(data.snapshotAt);
+    return { text: clock ? `本地快照 · ${clock}` : "本地快照", kind: "snapshot" };
+  }
+  if (data.cached) {
+    return { text: "实时缓存", kind: "cached" };
+  }
+  return { text: "实时", kind: "live" };
+}
+
+export interface RenderQuotaBoardParams {
+  states: Record<QuotaSourceId, QuotaCardState>;
+  icons: Record<QuotaSourceId, string>;
+  refreshIconHtml: string;
+  createRefractLayer: () => HTMLElement;
+  onRefreshSource: (id: QuotaSourceId) => void;
+  nowMs?: number;
+}
+
+export function renderQuotaBoard(params: RenderQuotaBoardParams): HTMLElement {
+  const nowMs = params.nowMs ?? Date.now();
+  const board = document.createElement("div");
+  board.className = "board quota-board";
+
+  const stack = document.createElement("div");
+  stack.className = "quota-stack";
+
+  for (const id of QUOTA_SOURCE_ORDER) {
+    stack.append(renderSourceCard(id, params.states[id], params, nowMs));
+  }
+
+  board.append(stack);
+  return board;
+}
+
+function renderSourceCard(
+  id: QuotaSourceId,
+  state: QuotaCardState,
+  params: RenderQuotaBoardParams,
+  nowMs: number
+): HTMLElement {
+  const meta = QUOTA_SOURCE_META[id];
+  const data = state.data;
+
+  const section = document.createElement("section");
+  section.className = "glass-card quota-card";
+  section.append(params.createRefractLayer());
+
+  // Card header
+  const head = document.createElement("div");
+  head.className = "quota-card-head";
+
+  const identity = document.createElement("div");
+  identity.className = "quota-card-identity";
+
+  const iconBox = document.createElement("span");
+  iconBox.className = "quota-source-badge";
+  iconBox.innerHTML = params.icons[id];
+
+  const titleWrap = document.createElement("div");
+  titleWrap.className = "quota-card-title-wrap";
+
+  const titleRow = document.createElement("div");
+  titleRow.className = "quota-card-title-row";
+
+  const heading = document.createElement("h2");
+  heading.className = "quota-card-title";
+  heading.textContent = data?.name || meta.name;
+  titleRow.append(heading);
+
+  const plan = formatPlanLabel(data?.planType);
+  if (plan) {
+    const planPill = document.createElement("span");
+    planPill.className = "quota-pill quota-pill-plan";
+    planPill.textContent = plan;
+    titleRow.append(planPill);
+  }
+
+  if (data && data.status === "ready") {
+    const originInfo = originBadgeText(data);
+    const originPill = document.createElement("span");
+    originPill.className = `quota-pill quota-pill-${originInfo.kind}`;
+    originPill.textContent = originInfo.text;
+    titleRow.append(originPill);
+  } else if (state.loading) {
+    const syncPill = document.createElement("span");
+    syncPill.className = "quota-pill quota-pill-sync";
+    syncPill.textContent = "查询中";
+    titleRow.append(syncPill);
+  }
+
+  titleWrap.append(titleRow);
+  identity.append(iconBox, titleWrap);
+
+  const actions = document.createElement("div");
+  actions.className = "quota-card-actions";
+
+  if (data?.fetchedAt && data.status === "ready") {
+    const updated = formatTimeShort(data.fetchedAt, nowMs);
+    if (updated) {
+      const updatedLabel = document.createElement("span");
+      updatedLabel.className = "quota-updated";
+      updatedLabel.textContent = `更新于 ${updated}`;
+      actions.append(updatedLabel);
+    }
+  }
+
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = state.loading ? "quota-card-refresh is-loading" : "quota-card-refresh";
+  refreshBtn.title = `刷新 ${meta.name} 配额`;
+  refreshBtn.setAttribute("aria-label", `刷新 ${meta.name} 配额`);
+  refreshBtn.disabled = state.loading;
+  refreshBtn.innerHTML = params.refreshIconHtml;
+  const refreshSvg = refreshBtn.querySelector(".icon-refresh");
+  if (refreshSvg && state.loading) refreshSvg.classList.add("is-spinning");
+  refreshBtn.addEventListener("click", () => params.onRefreshSource(id));
+  actions.append(refreshBtn);
+
+  head.append(identity, actions);
+  section.append(head);
+
+  // Soft warning notice when showing cached / fallback data alongside an error
+  if (data && data.status === "ready" && data.errorMessage) {
+    const notice = document.createElement("p");
+    notice.className = "quota-card-notice";
+    notice.textContent = data.errorMessage;
+    section.append(notice);
+  }
+
+  // Body
+  if (!data && state.loading) {
+    section.append(renderLoadingSkeleton(meta.loadingHint));
+    return section;
+  }
+
+  if (data && data.status === "ready" && data.groups.length > 0) {
+    const groupsWrap = document.createElement("div");
+    groupsWrap.className = "quota-groups";
+    const showGroupHeaders = data.groups.length > 1 || Boolean(data.groups[0]?.subtitle);
+
+    for (const group of data.groups) {
+      const groupEl = document.createElement("div");
+      groupEl.className = "quota-group";
+
+      if (showGroupHeaders) {
+        const groupHead = document.createElement("div");
+        groupHead.className = "quota-group-head";
+
+        const groupTitle = document.createElement("h3");
+        groupTitle.className = "quota-group-title";
+        groupTitle.textContent = group.name;
+        groupHead.append(groupTitle);
+
+        if (group.subtitle) {
+          const groupSub = document.createElement("span");
+          groupSub.className = "quota-group-sub";
+          groupSub.textContent = group.subtitle;
+          groupSub.title = group.subtitle;
+          groupHead.append(groupSub);
+        }
+
+        groupEl.append(groupHead);
+      }
+
+      const bucketsGrid = document.createElement("div");
+      bucketsGrid.className = group.buckets.length === 1 ? "quota-buckets is-single" : "quota-buckets";
+
+      for (const bucket of group.buckets) {
+        bucketsGrid.append(renderBucket(bucket, data.origin, nowMs));
+      }
+
+      groupEl.append(bucketsGrid);
+      groupsWrap.append(groupEl);
+    }
+
+    section.append(groupsWrap);
+
+    if (data.extra) {
+      const extraRow = renderExtraRow(data.extra);
+      if (extraRow) section.append(extraRow);
+    }
+
+    return section;
+  }
+
+  // Missing or error empty state
+  const empty = document.createElement("div");
+  empty.className = data?.status === "error" ? "quota-empty is-error" : "quota-empty";
+
+  const msg = document.createElement("p");
+  msg.textContent = data?.errorMessage || meta.missingHint;
+  empty.append(msg);
+
+  if (data?.status === "error") {
+    const retry = document.createElement("button");
+    retry.type = "button";
+    retry.className = "quota-retry-btn";
+    retry.textContent = "重新查询";
+    retry.disabled = state.loading;
+    retry.addEventListener("click", () => params.onRefreshSource(id));
+    empty.append(retry);
+  }
+
+  section.append(empty);
+  return section;
+}
+
+function renderBucket(
+  bucket: QuotaBucket,
+  origin: SourceQuota["origin"],
+  nowMs: number
+): HTMLElement {
+  const resetInfo = formatResetLabel(bucket, origin, nowMs);
+  const tone = quotaTone(bucket.remainingPercent, resetInfo.expired);
+
+  const item = document.createElement("div");
+  item.className = `quota-bucket is-${tone}`;
+
+  const top = document.createElement("div");
+  top.className = "quota-bucket-top";
+
+  const label = document.createElement("span");
+  label.className = "quota-bucket-label";
+  label.textContent = bucket.label;
+
+  const reading = document.createElement("div");
+  reading.className = "quota-bucket-reading";
+
+  const value = document.createElement("strong");
+  value.className = `quota-bucket-pct is-${tone}`;
+  value.textContent = resetInfo.expired ? "已重置" : formatQuotaPercent(bucket.remainingPercent);
+  if (!resetInfo.expired) {
+    value.title = `剩余 ${bucket.remainingPercent}% · 已用 ${bucket.usedPercent}%`;
+  }
+
+  reading.append(value);
+  if (!resetInfo.expired) {
+    const suffix = document.createElement("span");
+    suffix.className = "quota-bucket-suffix";
+    suffix.textContent = "剩余";
+    reading.append(suffix);
+  }
+
+  top.append(label, reading);
+
+  const bar = document.createElement("div");
+  bar.className = "bar quota-bar";
+  const fill = document.createElement("span");
+  fill.className = `quota-bar-fill is-${tone}`;
+  fill.style.width = resetInfo.expired ? "100%" : `${Math.min(100, Math.max(0, bucket.remainingPercent))}%`;
+  bar.append(fill);
+
+  const foot = document.createElement("div");
+  foot.className = "quota-bucket-foot";
+
+  const resetNode = document.createElement("span");
+  resetNode.className = "quota-bucket-reset";
+  resetNode.textContent = resetInfo.text;
+
+  const usedNode = document.createElement("span");
+  usedNode.className = "quota-bucket-used";
+  usedNode.textContent = resetInfo.expired
+    ? `上次已用 ${formatQuotaPercent(bucket.usedPercent)}`
+    : `已用 ${formatQuotaPercent(bucket.usedPercent)}`;
+
+  foot.append(resetNode, usedNode);
+
+  item.append(top, bar, foot);
+  return item;
+}
+
+function renderExtraRow(extra: QuotaExtraInfo): HTMLElement | null {
+  const chips: string[] = [];
+  if (extra.unlimited) {
+    chips.push("额外额度：无限制");
+  } else if (extra.hasCredits && extra.creditsBalance) {
+    chips.push(`额外 Credits：${extra.creditsBalance}`);
+  }
+  if (typeof extra.resetCreditsAvailable === "number" && extra.resetCreditsAvailable > 0) {
+    chips.push(`可用重置券：${extra.resetCreditsAvailable}`);
+  }
+  if (chips.length === 0) return null;
+
+  const row = document.createElement("div");
+  row.className = "quota-extra";
+  for (const text of chips) {
+    const pill = document.createElement("span");
+    pill.className = "quota-extra-pill";
+    pill.textContent = text;
+    row.append(pill);
+  }
+  return row;
+}
+
+function renderLoadingSkeleton(hint: string): HTMLElement {
+  const wrap = document.createElement("div");
+  wrap.className = "quota-skeleton";
+
+  const grid = document.createElement("div");
+  grid.className = "quota-buckets";
+  for (let i = 0; i < 2; i += 1) {
+    const cell = document.createElement("div");
+    cell.className = "quota-bucket quota-skeleton-cell";
+    cell.innerHTML =
+      `<div class="skeleton-row"><span class="skeleton-line is-short"></span><span class="skeleton-line is-mini"></span></div>` +
+      `<div class="skeleton-bar"></div>` +
+      `<div class="skeleton-row"><span class="skeleton-line is-med"></span></div>`;
+    grid.append(cell);
+  }
+
+  const note = document.createElement("p");
+  note.className = "quota-loading-hint";
+  note.textContent = hint;
+
+  wrap.append(grid, note);
+  return wrap;
+}

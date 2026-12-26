@@ -5,6 +5,9 @@ interface WidgetBridge {
   close: () => void;
   setTheme?: (theme: ThemeMode) => void;
   getWeek?: () => Promise<import("./tokens").UsageReport>;
+  getQuota?: (
+    options?: import("./quota").QuotaQueryOptions
+  ) => Promise<import("./quota").SourceQuota | import("./quota").QuotaBatchResponse | null>;
 }
 
 interface Window {

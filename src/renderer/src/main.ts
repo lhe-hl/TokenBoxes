@@ -2,6 +2,7 @@ import antigravityIconUrl from "./assets/icons/antigravity.svg";
 import deepseekIconUrl from "./assets/icons/deepseek.svg";
 import workbuddyIconUrl from "./assets/icons/workbuddy.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
+import { createWaterDropletSegmented } from "./droplet-segmented";
 import {
   buildModelChartsData,
   DEFAULT_VISIBLE_LEGEND,
@@ -10,6 +11,17 @@ import {
   type ModelShareSpec,
   type ModelTrendSpec
 } from "./model-charts";
+import {
+  formatTimeShort,
+  QUOTA_SOURCE_META,
+  QUOTA_SOURCE_ORDER,
+  renderQuotaBoard,
+  type QuotaBatchResponse,
+  type QuotaCardState,
+  type QuotaQueryOptions,
+  type QuotaSourceId,
+  type SourceQuota
+} from "./quota";
 import type {
   ModelShareChartHandle,
   ModelTrendChartHandle,
@@ -50,6 +62,21 @@ const DATE_PRESETS = [
 type PresetId = (typeof DATE_PRESETS)[number]["id"];
 type DatePreset = PresetId | "custom";
 type OpenPopover = "model" | "refresh" | "date" | null;
+type ViewId = "stats" | "quota";
+
+const QUOTA_AUTO_REFRESH_MS = 5 * 60 * 1000;
+const QUOTA_COUNTDOWN_TICK_MS = 60 * 1000;
+
+const VIEW_META: Record<ViewId, { label: string; subtitle: string }> = {
+  stats: {
+    label: "使用统计",
+    subtitle: "查看各来源和模型的 token 用量"
+  },
+  quota: {
+    label: "用量情况",
+    subtitle: "查看各账户的实时配额与重置时间"
+  }
+};
 
 interface DateFilter {
   preset: DatePreset;
@@ -148,7 +175,7 @@ systemDarkQuery.addEventListener("change", (event) => {
   }
   applyTheme(event.matches ? "dark" : "light", false);
   renderHeaderSection();
-  if (report) renderBoardSection();
+  renderActiveBoard();
 });
 
 function createRefractLayer(): HTMLSpanElement {
@@ -162,6 +189,7 @@ const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
 let report: UsageReport | null = null;
+let activeView: ViewId = "stats";
 let sourceId = "all";
 let lastSourceIndex: number | null = null;
 let lastPresetIndex: number | null = null;
@@ -183,6 +211,21 @@ let selectingRangeEnd = false;
 let modelLegendExpanded = false;
 let modelListExpanded = false;
 let hiddenTrendModels = new Set<string>();
+
+let quotaHydratedFromCache = false;
+let quotaAutoTimer = 0;
+let quotaCountdownTimer = 0;
+let quotaManualSpinUntil = 0;
+let quotaSpinClearTimer = 0;
+const quotaStates: Record<QuotaSourceId, QuotaCardState> = {
+  codex: { loading: false, data: null },
+  antigravity: { loading: false, data: null }
+};
+
+const QUOTA_ICONS: Record<QuotaSourceId, string> = {
+  codex: ICON_SOURCE_CODEX,
+  antigravity: `<img class="source-icon" src="${antigravityIconUrl}" alt="" draggable="false" />`
+};
 
 function resetModelChartUi(): void {
   modelLegendExpanded = false;
@@ -224,6 +267,17 @@ let introDismissed = false;
 let chartModule: ChartModule | null = null;
 let chartModulePromise: Promise<ChartModule> | null = null;
 
+const viewSwitcher = createWaterDropletSegmented<ViewId>({
+  ariaLabel: "切换主视图",
+  tabs: [
+    { id: "stats", label: VIEW_META.stats.label },
+    { id: "quota", label: VIEW_META.quota.label }
+  ],
+  initialId: activeView,
+  reducedMotionQuery,
+  onChange: (nextView) => switchActiveView(nextView)
+});
+
 function loadChartModule(): Promise<ChartModule> {
   if (chartModule) return Promise.resolve(chartModule);
   if (!chartModulePromise) {
@@ -250,12 +304,14 @@ function dismissPrismIntro(): void {
   }
   if (reducedMotionQuery.matches) {
     document.body.classList.remove("is-booting");
+    viewSwitcher.snap();
     intro.remove();
     return;
   }
   const waitMs = Math.max(0, INTRO_MIN_MS - (performance.now() - introStartedAt));
   window.setTimeout(() => {
     document.body.classList.remove("is-booting");
+    viewSwitcher.snap();
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         let removed = false;
@@ -309,12 +365,14 @@ async function loadReport(): Promise<void> {
       modelId = "all";
       resetModelChartUi();
     }
-    renderBoardSection();
-    if (openPopover === null || modelReset) {
-      renderHeaderSection();
+    if (activeView === "stats") {
+      renderBoardSection();
+      if (openPopover === null || modelReset) {
+        renderHeaderSection();
+      }
     }
   } catch {
-    if (!report) boardSlot.replaceChildren(message("用量读取失败"));
+    if (!report && activeView === "stats") boardSlot.replaceChildren(message("用量读取失败"));
   } finally {
     loading = false;
     syncRefreshSpinState();
@@ -344,8 +402,196 @@ function refreshNow(): void {
 function syncRefreshSpinState(): void {
   const icon = headerSlot.querySelector(".icon-refresh");
   if (!icon) return;
+  if (activeView === "quota") {
+    const spinning = isAnyQuotaLoading() || Date.now() < quotaManualSpinUntil;
+    icon.classList.toggle("is-spinning", spinning);
+    return;
+  }
   const spinning = loading || Date.now() < manualSpinUntil;
   icon.classList.toggle("is-spinning", spinning);
+}
+
+function isAnyQuotaLoading(): boolean {
+  return QUOTA_SOURCE_ORDER.some((id) => quotaStates[id].loading);
+}
+
+function latestQuotaFetchedAt(): string | null {
+  let latest: string | null = null;
+  let latestMs = -1;
+  for (const id of QUOTA_SOURCE_ORDER) {
+    const data = quotaStates[id].data;
+    if (!data || data.status !== "ready" || !data.fetchedAt) continue;
+    const ms = Date.parse(data.fetchedAt);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latest = data.fetchedAt;
+    }
+  }
+  return latest;
+}
+
+async function callQuotaApi(options: QuotaQueryOptions): Promise<SourceQuota | QuotaBatchResponse | null> {
+  if (window.widget?.getQuota) {
+    return window.widget.getQuota(options);
+  }
+  const params = new URLSearchParams();
+  if (options.source) params.set("source", options.source);
+  if (options.force) params.set("force", "1");
+  if (options.cacheOnly) params.set("cacheOnly", "1");
+  const response = await fetch(`/api/quota?${params.toString()}`);
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as SourceQuota | QuotaBatchResponse | null;
+}
+
+async function hydrateQuotaCacheOnce(): Promise<void> {
+  if (quotaHydratedFromCache) return;
+  quotaHydratedFromCache = true;
+  try {
+    const cached = (await callQuotaApi({ source: "all", cacheOnly: true })) as QuotaBatchResponse | null;
+    if (!cached?.sources) return;
+    let updated = false;
+    for (const id of QUOTA_SOURCE_ORDER) {
+      const entry = cached.sources[id];
+      if (entry && !quotaStates[id].data) {
+        quotaStates[id].data = entry;
+        updated = true;
+      }
+    }
+    if (updated && activeView === "quota") {
+      renderHeaderSection();
+      renderQuotaBoardSection();
+    }
+  } catch {
+    /* ignore cache read failure */
+  }
+}
+
+async function loadQuotaSource(id: QuotaSourceId, force: boolean): Promise<void> {
+  const state = quotaStates[id];
+  if (state.loading) return;
+  state.loading = true;
+  if (activeView === "quota") {
+    renderHeaderSection();
+    renderQuotaBoardSection();
+  }
+  try {
+    const result = (await callQuotaApi({ source: id, force })) as SourceQuota | null;
+    if (result) {
+      state.data = result;
+    }
+  } catch {
+    if (!state.data) {
+      state.data = {
+        id,
+        name: QUOTA_SOURCE_META[id].name,
+        status: "error",
+        origin: "none",
+        fetchedAt: new Date().toISOString(),
+        groups: [],
+        errorMessage: `${QUOTA_SOURCE_META[id].name} 配额查询失败，请稍后重试`
+      };
+    } else if (state.data.status === "ready") {
+      state.data = {
+        ...state.data,
+        cached: true,
+        errorMessage: "实时刷新失败，当前展示上次缓存"
+      };
+    }
+  } finally {
+    state.loading = false;
+    if (activeView === "quota") {
+      renderHeaderSection();
+      renderQuotaBoardSection();
+    }
+  }
+}
+
+function refreshAllQuotas(force: boolean): void {
+  if (force) {
+    quotaManualSpinUntil = Date.now() + 480;
+    window.clearTimeout(quotaSpinClearTimer);
+    quotaSpinClearTimer = window.setTimeout(() => syncRefreshSpinState(), 500);
+    scheduleQuotaRefresh();
+  }
+  for (const id of QUOTA_SOURCE_ORDER) {
+    void loadQuotaSource(id, force);
+  }
+}
+
+function scheduleQuotaRefresh(): void {
+  window.clearInterval(quotaAutoTimer);
+  if (activeView !== "quota") return;
+  quotaAutoTimer = window.setInterval(() => {
+    if (activeView !== "quota") return;
+    refreshAllQuotas(false);
+  }, QUOTA_AUTO_REFRESH_MS);
+}
+
+function startQuotaTimers(): void {
+  scheduleQuotaRefresh();
+  window.clearInterval(quotaCountdownTimer);
+  quotaCountdownTimer = window.setInterval(() => {
+    if (activeView !== "quota") return;
+    renderQuotaBoardSection();
+  }, QUOTA_COUNTDOWN_TICK_MS);
+}
+
+function stopQuotaTimers(): void {
+  window.clearInterval(quotaAutoTimer);
+  quotaAutoTimer = 0;
+  window.clearInterval(quotaCountdownTimer);
+  quotaCountdownTimer = 0;
+}
+
+async function activateQuotaView(): Promise<void> {
+  await hydrateQuotaCacheOnce();
+  if (activeView !== "quota") return;
+  for (const id of QUOTA_SOURCE_ORDER) {
+    void loadQuotaSource(id, false);
+  }
+}
+
+function switchActiveView(nextView: ViewId): void {
+  if (nextView === activeView) return;
+  activeView = nextView;
+  openPopover = null;
+  selectingRangeEnd = false;
+  renderHeaderSection();
+  if (activeView === "quota") {
+    disposeCharts();
+    renderQuotaBoardSection();
+    startQuotaTimers();
+    void activateQuotaView();
+  } else {
+    stopQuotaTimers();
+    if (report) {
+      renderBoardSection();
+    } else {
+      boardSlot.replaceChildren();
+    }
+  }
+}
+
+function renderActiveBoard(): void {
+  if (activeView === "quota") {
+    renderQuotaBoardSection();
+  } else if (report) {
+    renderBoardSection();
+  }
+}
+
+function renderQuotaBoardSection(): void {
+  const board = renderQuotaBoard({
+    states: quotaStates,
+    icons: QUOTA_ICONS,
+    refreshIconHtml: ICON_REFRESH,
+    createRefractLayer,
+    onRefreshSource: (id) => {
+      scheduleQuotaRefresh();
+      void loadQuotaSource(id, true);
+    }
+  });
+  boardSlot.replaceChildren(board);
 }
 
 function renderAll(): void {
@@ -387,6 +633,7 @@ function renderHeaderSection(): void {
   }
   nodes.push(renderHeader(popoverSteady));
   headerSlot.replaceChildren(...nodes);
+  viewSwitcher.snap();
   applyPendingEffects();
   syncRefreshSpinState();
 }
@@ -495,11 +742,9 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
 
   const heading = document.createElement("div");
   heading.className = "heading";
-  const title = document.createElement("h1");
-  title.textContent = "使用统计";
   const subtitle = document.createElement("p");
-  subtitle.textContent = "查看各来源和模型的 token 用量";
-  heading.append(title, subtitle);
+  subtitle.textContent = VIEW_META[activeView].subtitle;
+  heading.append(viewSwitcher.el, subtitle);
 
   const windowControls = document.createElement("div");
   windowControls.className = "window-controls";
@@ -514,7 +759,7 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
   themeToggle.addEventListener("click", () => {
     applyTheme(theme === "dark" ? "light" : "dark", true);
     renderHeaderSection();
-    if (report) renderBoardSection();
+    renderActiveBoard();
   });
 
   const minimize = document.createElement("button");
@@ -534,6 +779,11 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
   const titleRow = document.createElement("div");
   titleRow.className = "title-row";
   titleRow.append(heading, windowControls);
+
+  if (activeView === "quota") {
+    header.append(titleRow, renderQuotaToolbar());
+    return header;
+  }
 
   const sources = document.createElement("div");
   sources.className = "sources";
@@ -588,6 +838,53 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
 
   header.append(titleRow, toolbar);
   return header;
+}
+
+function renderQuotaToolbar(): HTMLElement {
+  const toolbar = document.createElement("div");
+  toolbar.className = "toolbar quota-toolbar";
+
+  const statusWrap = document.createElement("div");
+  statusWrap.className = "quota-toolbar-status";
+
+  const loadingSources = QUOTA_SOURCE_ORDER.filter((id) => quotaStates[id].loading);
+  const dot = document.createElement("span");
+  dot.className = loadingSources.length > 0 ? "quota-status-dot is-syncing" : "quota-status-dot";
+  dot.setAttribute("aria-hidden", "true");
+
+  const statusText = document.createElement("span");
+  statusText.className = "quota-status-text";
+
+  if (loadingSources.length === QUOTA_SOURCE_ORDER.length) {
+    statusText.textContent = "正在同步 Codex 与 Antigravity 配额…";
+  } else if (loadingSources.length === 1) {
+    const pendingName = QUOTA_SOURCE_META[loadingSources[0]].name;
+    statusText.textContent = `正在同步 ${pendingName} 配额…`;
+  } else {
+    const updated = formatTimeShort(latestQuotaFetchedAt());
+    statusText.textContent = updated
+      ? `最近更新 ${updated} · 每 5 分钟自动刷新`
+      : "Codex · Antigravity · 每 5 分钟自动刷新";
+  }
+
+  statusWrap.append(dot, statusText);
+
+  const trailing = document.createElement("div");
+  trailing.className = "toolbar-end";
+
+  const anyLoading = loadingSources.length > 0;
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "control-button quota-refresh-btn";
+  refreshBtn.disabled = anyLoading;
+  refreshBtn.title = "强制刷新所有账户实时配额";
+  refreshBtn.setAttribute("aria-label", "强制刷新所有账户实时配额");
+  refreshBtn.innerHTML = `${ICON_REFRESH}<span class="control-label">${anyLoading ? "刷新中…" : "立即刷新"}</span>`;
+  refreshBtn.addEventListener("click", () => refreshAllQuotas(true));
+
+  trailing.append(refreshBtn);
+  toolbar.append(statusWrap, trailing);
+  return toolbar;
 }
 
 function renderModelControl(popoverSteady: boolean): HTMLElement {
