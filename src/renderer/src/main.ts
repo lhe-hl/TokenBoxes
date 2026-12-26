@@ -2,6 +2,7 @@ import antigravityIconUrl from "./assets/icons/antigravity.svg";
 import deepseekIconUrl from "./assets/icons/deepseek.svg";
 import workbuddyIconUrl from "./assets/icons/workbuddy.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
+import { createWaterDropletSegmented } from "./droplet-segmented";
 import {
   buildModelChartsData,
   DEFAULT_VISIBLE_LEGEND,
@@ -10,6 +11,17 @@ import {
   type ModelShareSpec,
   type ModelTrendSpec
 } from "./model-charts";
+import {
+  formatTimeShort,
+  QUOTA_SOURCE_META,
+  QUOTA_SOURCE_ORDER,
+  renderQuotaBoard,
+  type QuotaBatchResponse,
+  type QuotaCardState,
+  type QuotaQueryOptions,
+  type QuotaSourceId,
+  type SourceQuota
+} from "./quota";
 import type {
   ModelShareChartHandle,
   ModelTrendChartHandle,
@@ -50,6 +62,21 @@ const DATE_PRESETS = [
 type PresetId = (typeof DATE_PRESETS)[number]["id"];
 type DatePreset = PresetId | "custom";
 type OpenPopover = "model" | "refresh" | "date" | null;
+type ViewId = "stats" | "quota";
+
+const QUOTA_AUTO_REFRESH_MS = 5 * 60 * 1000;
+const QUOTA_COUNTDOWN_TICK_MS = 60 * 1000;
+
+const VIEW_META: Record<ViewId, { label: string; subtitle: string }> = {
+  stats: {
+    label: "使用统计",
+    subtitle: "查看各来源和模型的 token 用量"
+  },
+  quota: {
+    label: "用量情况",
+    subtitle: "查看各账户的实时配额与重置时间"
+  }
+};
 
 interface DateFilter {
   preset: DatePreset;
@@ -148,7 +175,7 @@ systemDarkQuery.addEventListener("change", (event) => {
   }
   applyTheme(event.matches ? "dark" : "light", false);
   renderHeaderSection();
-  if (report) renderBoardSection();
+  renderActiveBoard();
 });
 
 function createRefractLayer(): HTMLSpanElement {
@@ -162,8 +189,8 @@ const app = document.querySelector("#app");
 if (!app) throw new Error("Missing #app");
 
 let report: UsageReport | null = null;
-let sourceId = "all";
-let lastSourceIndex: number | null = null;
+let activeView: ViewId = "stats";
+let sourceId: (typeof SOURCES)[number]["id"] = "all";
 let lastPresetIndex: number | null = null;
 let pendingThumbFlips: Array<{ thumb: HTMLElement; varName: string; targetIndex: number }> = [];
 let pendingMonthFlip: { direction: number; oldGrid: HTMLElement } | null = null;
@@ -184,16 +211,119 @@ let modelLegendExpanded = false;
 let modelListExpanded = false;
 let hiddenTrendModels = new Set<string>();
 
+let quotaHydratedFromCache = false;
+let quotaAutoTimer = 0;
+let quotaCountdownTimer = 0;
+let quotaManualSpinUntil = 0;
+let quotaSpinClearTimer = 0;
+const quotaStates: Record<QuotaSourceId, QuotaCardState> = {
+  codex: { loading: false, data: null },
+  antigravity: { loading: false, data: null }
+};
+
+const QUOTA_ICONS: Record<QuotaSourceId, string> = {
+  codex: ICON_SOURCE_CODEX,
+  antigravity: `<img class="source-icon" src="${antigravityIconUrl}" alt="" draggable="false" />`
+};
+
 function resetModelChartUi(): void {
   modelLegendExpanded = false;
   modelListExpanded = false;
   hiddenTrendModels.clear();
 }
 
+const INTRO_MIN_MS = 520;
+const introStartedAt = performance.now();
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+let introDismissed = false;
+let chartModule: ChartModule | null = null;
+let chartModulePromise: Promise<ChartModule> | null = null;
+
+const viewSwitcher = createWaterDropletSegmented<ViewId>({
+  ariaLabel: "切换主视图",
+  tabs: [
+    { id: "stats", label: VIEW_META.stats.label },
+    { id: "quota", label: VIEW_META.quota.label }
+  ],
+  initialId: activeView,
+  reducedMotionQuery,
+  onChange: (nextView) => switchActiveView(nextView)
+});
+
+const sourceSwitcher = createWaterDropletSegmented<(typeof SOURCES)[number]["id"]>({
+  ariaLabel: "来源筛选",
+  tabs: SOURCES.map((source) => ({
+    id: source.id,
+    label: source.label,
+    html: source.iconHtml,
+    tooltip: source.label
+  })),
+  initialId: sourceId,
+  reducedMotionQuery,
+  rootClass: "sources",
+  thumbClass: "source-thumb",
+  itemClass: "source",
+  activeClass: "is-selected",
+  emitOnSame: true,
+  onChange: (nextSource) => {
+    if (nextSource === sourceId && openPopover === null) return;
+    sourceId = nextSource;
+    modelId = "all";
+    openPopover = null;
+    resetModelChartUi();
+    renderAll();
+  }
+});
+
 const card = document.createElement("section");
 card.className = "card";
-const headerSlot = document.createElement("div");
-headerSlot.className = "header-slot";
+
+const topbar = document.createElement("header");
+topbar.className = "topbar";
+const topbarVeil = document.createElement("span");
+topbarVeil.className = "topbar-veil";
+topbarVeil.setAttribute("aria-hidden", "true");
+
+const topbarHeading = document.createElement("div");
+topbarHeading.className = "heading";
+const topbarSubtitle = document.createElement("p");
+topbarHeading.append(viewSwitcher.el, topbarSubtitle);
+
+const topbarControls = document.createElement("div");
+topbarControls.className = "window-controls";
+
+const themeToggleButton = document.createElement("button");
+themeToggleButton.className = "window-button window-button-theme";
+themeToggleButton.type = "button";
+themeToggleButton.addEventListener("click", () => {
+  applyTheme(theme === "dark" ? "light" : "dark", true);
+  renderHeaderSection();
+  renderActiveBoard();
+});
+
+const minimizeButton = document.createElement("button");
+minimizeButton.className = "window-button";
+minimizeButton.type = "button";
+minimizeButton.textContent = "—";
+minimizeButton.setAttribute("aria-label", "最小化");
+minimizeButton.addEventListener("click", () => window.widget?.minimize());
+
+const closeButton = document.createElement("button");
+closeButton.className = "window-button window-button-close";
+closeButton.type = "button";
+closeButton.textContent = "×";
+closeButton.setAttribute("aria-label", "关闭");
+closeButton.addEventListener("click", () => window.widget?.close());
+
+topbarControls.append(themeToggleButton, minimizeButton, closeButton);
+
+const topbarTitleRow = document.createElement("div");
+topbarTitleRow.className = "title-row";
+topbarTitleRow.append(topbarHeading, topbarControls);
+topbar.append(topbarVeil, topbarTitleRow);
+
+const toolbarSlot = document.createElement("div");
+toolbarSlot.className = "toolbar-slot";
 const boardSlot = document.createElement("div");
 boardSlot.className = "board-slot";
 boardSlot.addEventListener("pointermove", (event) => {
@@ -212,17 +342,16 @@ boardSlot.addEventListener("pointerout", (event) => {
     surface.classList.remove("is-lit");
   }
 });
-card.append(headerSlot, boardSlot);
+
+function syncTopbarScrollState(): void {
+  topbar.classList.toggle("is-scrolled", card.scrollTop > 6);
+}
+
+card.addEventListener("scroll", syncTopbarScrollState, { passive: true });
+card.append(topbar, toolbarSlot, boardSlot);
 app.append(card);
 
 type ChartModule = typeof import("./usage-chart");
-
-const INTRO_MIN_MS = 520;
-const introStartedAt = performance.now();
-const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-let introDismissed = false;
-let chartModule: ChartModule | null = null;
-let chartModulePromise: Promise<ChartModule> | null = null;
 
 function loadChartModule(): Promise<ChartModule> {
   if (chartModule) return Promise.resolve(chartModule);
@@ -250,12 +379,16 @@ function dismissPrismIntro(): void {
   }
   if (reducedMotionQuery.matches) {
     document.body.classList.remove("is-booting");
+    viewSwitcher.snap();
+    sourceSwitcher.snap();
     intro.remove();
     return;
   }
   const waitMs = Math.max(0, INTRO_MIN_MS - (performance.now() - introStartedAt));
   window.setTimeout(() => {
     document.body.classList.remove("is-booting");
+    viewSwitcher.snap();
+    sourceSwitcher.snap();
     window.requestAnimationFrame(() => {
       window.requestAnimationFrame(() => {
         let removed = false;
@@ -309,12 +442,14 @@ async function loadReport(): Promise<void> {
       modelId = "all";
       resetModelChartUi();
     }
-    renderBoardSection();
-    if (openPopover === null || modelReset) {
-      renderHeaderSection();
+    if (activeView === "stats") {
+      renderBoardSection();
+      if (openPopover === null || modelReset) {
+        renderHeaderSection();
+      }
     }
   } catch {
-    if (!report) boardSlot.replaceChildren(message("用量读取失败"));
+    if (!report && activeView === "stats") boardSlot.replaceChildren(message("用量读取失败"));
   } finally {
     loading = false;
     syncRefreshSpinState();
@@ -342,10 +477,200 @@ function refreshNow(): void {
 }
 
 function syncRefreshSpinState(): void {
-  const icon = headerSlot.querySelector(".icon-refresh");
+  const icon = toolbarSlot.querySelector(".icon-refresh");
   if (!icon) return;
+  if (activeView === "quota") {
+    const spinning = isAnyQuotaLoading() || Date.now() < quotaManualSpinUntil;
+    icon.classList.toggle("is-spinning", spinning);
+    return;
+  }
   const spinning = loading || Date.now() < manualSpinUntil;
   icon.classList.toggle("is-spinning", spinning);
+}
+
+function isAnyQuotaLoading(): boolean {
+  return QUOTA_SOURCE_ORDER.some((id) => quotaStates[id].loading);
+}
+
+function latestQuotaFetchedAt(): string | null {
+  let latest: string | null = null;
+  let latestMs = -1;
+  for (const id of QUOTA_SOURCE_ORDER) {
+    const data = quotaStates[id].data;
+    if (!data || data.status !== "ready" || !data.fetchedAt) continue;
+    const ms = Date.parse(data.fetchedAt);
+    if (Number.isFinite(ms) && ms > latestMs) {
+      latestMs = ms;
+      latest = data.fetchedAt;
+    }
+  }
+  return latest;
+}
+
+async function callQuotaApi(options: QuotaQueryOptions): Promise<SourceQuota | QuotaBatchResponse | null> {
+  if (window.widget?.getQuota) {
+    return window.widget.getQuota(options);
+  }
+  const params = new URLSearchParams();
+  if (options.source) params.set("source", options.source);
+  if (options.force) params.set("force", "1");
+  if (options.cacheOnly) params.set("cacheOnly", "1");
+  const response = await fetch(`/api/quota?${params.toString()}`);
+  if (!response.ok) throw new Error(String(response.status));
+  return (await response.json()) as SourceQuota | QuotaBatchResponse | null;
+}
+
+async function hydrateQuotaCacheOnce(): Promise<void> {
+  if (quotaHydratedFromCache) return;
+  quotaHydratedFromCache = true;
+  try {
+    const cached = (await callQuotaApi({ source: "all", cacheOnly: true })) as QuotaBatchResponse | null;
+    if (!cached?.sources) return;
+    let updated = false;
+    for (const id of QUOTA_SOURCE_ORDER) {
+      const entry = cached.sources[id];
+      if (entry && !quotaStates[id].data) {
+        quotaStates[id].data = entry;
+        updated = true;
+      }
+    }
+    if (updated && activeView === "quota") {
+      renderHeaderSection();
+      renderQuotaBoardSection();
+    }
+  } catch {
+    /* ignore cache read failure */
+  }
+}
+
+async function loadQuotaSource(id: QuotaSourceId, force: boolean): Promise<void> {
+  const state = quotaStates[id];
+  if (state.loading) return;
+  state.loading = true;
+  if (activeView === "quota") {
+    renderHeaderSection();
+    renderQuotaBoardSection();
+  }
+  try {
+    const result = (await callQuotaApi({ source: id, force })) as SourceQuota | null;
+    if (result) {
+      state.data = result;
+    }
+  } catch {
+    if (!state.data) {
+      state.data = {
+        id,
+        name: QUOTA_SOURCE_META[id].name,
+        status: "error",
+        origin: "none",
+        fetchedAt: new Date().toISOString(),
+        groups: [],
+        errorMessage: `${QUOTA_SOURCE_META[id].name} 配额查询失败，请稍后重试`
+      };
+    } else if (state.data.status === "ready") {
+      state.data = {
+        ...state.data,
+        cached: true,
+        errorMessage: "实时刷新失败，当前展示上次缓存"
+      };
+    }
+  } finally {
+    state.loading = false;
+    if (activeView === "quota") {
+      renderHeaderSection();
+      renderQuotaBoardSection();
+    }
+  }
+}
+
+function refreshAllQuotas(force: boolean): void {
+  if (force) {
+    quotaManualSpinUntil = Date.now() + 480;
+    window.clearTimeout(quotaSpinClearTimer);
+    quotaSpinClearTimer = window.setTimeout(() => syncRefreshSpinState(), 500);
+    scheduleQuotaRefresh();
+  }
+  for (const id of QUOTA_SOURCE_ORDER) {
+    void loadQuotaSource(id, force);
+  }
+}
+
+function scheduleQuotaRefresh(): void {
+  window.clearInterval(quotaAutoTimer);
+  if (activeView !== "quota") return;
+  quotaAutoTimer = window.setInterval(() => {
+    if (activeView !== "quota") return;
+    refreshAllQuotas(false);
+  }, QUOTA_AUTO_REFRESH_MS);
+}
+
+function startQuotaTimers(): void {
+  scheduleQuotaRefresh();
+  window.clearInterval(quotaCountdownTimer);
+  quotaCountdownTimer = window.setInterval(() => {
+    if (activeView !== "quota") return;
+    renderQuotaBoardSection();
+  }, QUOTA_COUNTDOWN_TICK_MS);
+}
+
+function stopQuotaTimers(): void {
+  window.clearInterval(quotaAutoTimer);
+  quotaAutoTimer = 0;
+  window.clearInterval(quotaCountdownTimer);
+  quotaCountdownTimer = 0;
+}
+
+async function activateQuotaView(): Promise<void> {
+  await hydrateQuotaCacheOnce();
+  if (activeView !== "quota") return;
+  for (const id of QUOTA_SOURCE_ORDER) {
+    void loadQuotaSource(id, false);
+  }
+}
+
+function switchActiveView(nextView: ViewId): void {
+  if (nextView === activeView) return;
+  activeView = nextView;
+  openPopover = null;
+  selectingRangeEnd = false;
+  card.scrollTop = 0;
+  syncTopbarScrollState();
+  renderHeaderSection();
+  if (activeView === "quota") {
+    disposeCharts();
+    renderQuotaBoardSection();
+    startQuotaTimers();
+    void activateQuotaView();
+  } else {
+    stopQuotaTimers();
+    if (report) {
+      renderBoardSection();
+    } else {
+      boardSlot.replaceChildren();
+    }
+  }
+}
+
+function renderActiveBoard(): void {
+  if (activeView === "quota") {
+    renderQuotaBoardSection();
+  } else if (report) {
+    renderBoardSection();
+  }
+}
+
+function renderQuotaBoardSection(): void {
+  const board = renderQuotaBoard({
+    states: quotaStates,
+    icons: QUOTA_ICONS,
+    refreshIconHtml: ICON_REFRESH,
+    createRefractLayer,
+    onRefreshSource: (id) => {
+      scheduleQuotaRefresh();
+      void loadQuotaSource(id, true);
+    }
+  });
+  boardSlot.replaceChildren(board);
 }
 
 function renderAll(): void {
@@ -367,7 +692,22 @@ function closePopover(): void {
   renderHeaderSection();
 }
 
+function syncTopbarUi(): void {
+  const nextSubtitle = VIEW_META[activeView].subtitle;
+  if (topbarSubtitle.textContent !== nextSubtitle) {
+    topbarSubtitle.textContent = nextSubtitle;
+  }
+  if (themeToggleButton.dataset.iconTheme !== theme) {
+    const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
+    themeToggleButton.dataset.iconTheme = theme;
+    themeToggleButton.setAttribute("aria-label", nextThemeLabel);
+    themeToggleButton.title = nextThemeLabel;
+    themeToggleButton.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+  }
+}
+
 function renderHeaderSection(): void {
+  syncTopbarUi();
   card.classList.toggle("has-open-popover", openPopover !== null);
   // A re-render with the same popover open is an in-place refresh (preset click,
   // month flip...); only a fresh open should replay the entrance animation.
@@ -385,8 +725,10 @@ function renderHeaderSection(): void {
     });
     nodes.push(backdrop);
   }
-  nodes.push(renderHeader(popoverSteady));
-  headerSlot.replaceChildren(...nodes);
+  nodes.push(renderToolbar(popoverSteady));
+  toolbarSlot.replaceChildren(...nodes);
+  viewSwitcher.snap();
+  sourceSwitcher.snap();
   applyPendingEffects();
   syncRefreshSpinState();
 }
@@ -489,90 +831,9 @@ function renderBoardSection(): void {
   }
 }
 
-function renderHeader(popoverSteady: boolean): HTMLElement {
-  const header = document.createElement("header");
-  header.className = "header";
-
-  const heading = document.createElement("div");
-  heading.className = "heading";
-  const title = document.createElement("h1");
-  title.textContent = "使用统计";
-  const subtitle = document.createElement("p");
-  subtitle.textContent = "查看各来源和模型的 token 用量";
-  heading.append(title, subtitle);
-
-  const windowControls = document.createElement("div");
-  windowControls.className = "window-controls";
-
-  const themeToggle = document.createElement("button");
-  themeToggle.className = "window-button window-button-theme";
-  themeToggle.type = "button";
-  const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
-  themeToggle.setAttribute("aria-label", nextThemeLabel);
-  themeToggle.title = nextThemeLabel;
-  themeToggle.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
-  themeToggle.addEventListener("click", () => {
-    applyTheme(theme === "dark" ? "light" : "dark", true);
-    renderHeaderSection();
-    if (report) renderBoardSection();
-  });
-
-  const minimize = document.createElement("button");
-  minimize.className = "window-button";
-  minimize.type = "button";
-  minimize.textContent = "—";
-  minimize.setAttribute("aria-label", "最小化");
-  minimize.addEventListener("click", () => window.widget?.minimize());
-  const close = document.createElement("button");
-  close.className = "window-button window-button-close";
-  close.type = "button";
-  close.textContent = "×";
-  close.setAttribute("aria-label", "关闭");
-  close.addEventListener("click", () => window.widget?.close());
-  windowControls.append(themeToggle, minimize, close);
-
-  const titleRow = document.createElement("div");
-  titleRow.className = "title-row";
-  titleRow.append(heading, windowControls);
-
-  const sources = document.createElement("div");
-  sources.className = "sources";
-  sources.setAttribute("role", "tablist");
-  sources.setAttribute("aria-label", "来源筛选");
-
-  const selectedIndex = SOURCES.findIndex((source) => source.id === sourceId);
-  const thumb = document.createElement("span");
-  thumb.className = "source-thumb";
-  thumb.setAttribute("aria-hidden", "true");
-  const fromIndex =
-    lastSourceIndex !== null && lastSourceIndex !== selectedIndex
-      ? lastSourceIndex
-      : selectedIndex;
-  if (fromIndex !== selectedIndex) {
-    queueThumbFlip(thumb, "--thumb-index", fromIndex, selectedIndex);
-  } else {
-    thumb.style.setProperty("--thumb-index", String(fromIndex));
-  }
-  sources.append(thumb);
-  lastSourceIndex = selectedIndex;
-
-  for (const source of SOURCES) {
-    const button = document.createElement("button");
-    button.type = "button";
-    button.setAttribute("role", "tab");
-    button.setAttribute("aria-selected", String(source.id === sourceId));
-    button.setAttribute("aria-label", source.label);
-    button.dataset.tooltip = source.label;
-    button.className = source.id === sourceId ? "source is-selected" : "source";
-    button.innerHTML = source.iconHtml;
-    button.addEventListener("click", () => {
-      sourceId = source.id;
-      modelId = "all";
-      openPopover = null;
-      resetModelChartUi();
-      renderAll();
-    });
-    sources.append(button);
+function renderToolbar(popoverSteady: boolean): HTMLElement {
+  if (activeView === "quota") {
+    return renderQuotaToolbar();
   }
 
   const modelControl = renderModelControl(popoverSteady);
@@ -584,10 +845,55 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
   const trailing = document.createElement("div");
   trailing.className = "toolbar-end";
   trailing.append(refreshControl, dateControl);
-  toolbar.append(sources, modelControl, trailing);
+  toolbar.append(sourceSwitcher.el, modelControl, trailing);
+  return toolbar;
+}
 
-  header.append(titleRow, toolbar);
-  return header;
+function renderQuotaToolbar(): HTMLElement {
+  const toolbar = document.createElement("div");
+  toolbar.className = "toolbar quota-toolbar";
+
+  const statusWrap = document.createElement("div");
+  statusWrap.className = "quota-toolbar-status";
+
+  const loadingSources = QUOTA_SOURCE_ORDER.filter((id) => quotaStates[id].loading);
+  const dot = document.createElement("span");
+  dot.className = loadingSources.length > 0 ? "quota-status-dot is-syncing" : "quota-status-dot";
+  dot.setAttribute("aria-hidden", "true");
+
+  const statusText = document.createElement("span");
+  statusText.className = "quota-status-text";
+
+  if (loadingSources.length === QUOTA_SOURCE_ORDER.length) {
+    statusText.textContent = "正在同步 Codex 与 Antigravity 配额…";
+  } else if (loadingSources.length === 1) {
+    const pendingName = QUOTA_SOURCE_META[loadingSources[0]].name;
+    statusText.textContent = `正在同步 ${pendingName} 配额…`;
+  } else {
+    const updated = formatTimeShort(latestQuotaFetchedAt());
+    statusText.textContent = updated
+      ? `最近更新 ${updated} · 每 5 分钟自动刷新`
+      : "Codex · Antigravity · 每 5 分钟自动刷新";
+  }
+
+  statusWrap.append(dot, statusText);
+
+  const trailing = document.createElement("div");
+  trailing.className = "toolbar-end";
+
+  const anyLoading = loadingSources.length > 0;
+  const refreshBtn = document.createElement("button");
+  refreshBtn.type = "button";
+  refreshBtn.className = "control-button quota-refresh-btn";
+  refreshBtn.disabled = anyLoading;
+  refreshBtn.title = "强制刷新所有账户实时配额";
+  refreshBtn.setAttribute("aria-label", "强制刷新所有账户实时配额");
+  refreshBtn.innerHTML = `${ICON_REFRESH}<span class="control-label">${anyLoading ? "刷新中…" : "立即刷新"}</span>`;
+  refreshBtn.addEventListener("click", () => refreshAllQuotas(true));
+
+  trailing.append(refreshBtn);
+  toolbar.append(statusWrap, trailing);
+  return toolbar;
 }
 
 function renderModelControl(popoverSteady: boolean): HTMLElement {
