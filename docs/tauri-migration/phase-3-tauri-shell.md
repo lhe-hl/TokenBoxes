@@ -1,6 +1,6 @@
 # 阶段 3 计划：Tauri 2 桌面外壳、毛玻璃、系统托盘与零侵入桥接
 
-> **状态**：已复核，待开工（已对照阶段 1/2 核心接口及 [styles.css](../../src/renderer/src/styles.css) 实际拖拽选择器完成复核）  
+> **状态**：✅ 已完成（Tauri 2 壳层、系统托盘、单实例、Acrylic 毛玻璃、零侵入 `bridge.js` 全量通过门禁与 `flash` 子代理 Review）  
 > **参考原版源码**：[electron/main.cjs](../../electron/main.cjs)、[electron/preload.cjs](../../electron/preload.cjs)、[src/renderer/src/types.d.ts](../../src/renderer/src/types.d.ts)
 
 ---
@@ -82,9 +82,9 @@ src-tauri/
 
 ## 4. 验收标准
 
-- 从 [build/icon.png](../../build/icon.png) 生成完整 Tauri 图标集，`.ico` 包含常见 Windows 尺寸（16/32/48/64/128/256）
-- `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿
-- `npm run typecheck && npm test && npm run build` 全绿
-- 验证 `git diff src/renderer/` 为空（或仅含零冲突最小必要项）
-- 独立子代理完成安全权限（`capabilities/default.json`）、窗口拖拽边界、托盘生命周期、并发去重与 Windows 兼容 Review 并修复所有 P0/P1 问题
-- 提交本阶段 commit
+- [x] 从 [build/icon.png](../../build/icon.png) 生成完整 Tauri 图标集，`.ico` 包含 7 档常见 Windows 尺寸（16/24/32/48/64/128/256）
+- [x] `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test`（39 项单测 + 6 项对拍）、`cargo check --features custom-protocol` 全绿
+- [x] `npm run typecheck && npm test && npm run build` 全绿
+- [x] 验证 `git diff src/renderer/` 为空（零修改）
+- [x] 独立 `flash` 子代理源码级核验 `tauri 2.13.1` / `wry` / `tao` / `window-vibrancy` / `single-instance` 并修复 P1/P2 问题（增加 1800ms 主线程首屏显示兜底、拖拽 `preventDefault()` 与锁恢复统一）
+- [x] 提交本阶段 commit

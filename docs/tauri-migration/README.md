@@ -83,8 +83,8 @@ TokenBoxes/
 | --- | --- | --- | --- | :---: |
 | **阶段 1** | [phase-1-usage-and-ledger.md](./phase-1-usage-and-ledger.md) | `src-tauri` 骨架 + `ledger` + 六来源并行 `usage` 扫描 + `pricing` | `cargo test`（26 项单测）+ **Rust vs Node 3 项对拍与互通测试** + `flash` 子代理 Review | `[x] 已完成` |
 | **阶段 2** | [phase-2-quota.md](./phase-2-quota.md) | `quota` 配额查询（Codex JSON-RPC + 快照回退 / Antigravity CLI / 缓存去重） | `cargo test`（11 项配额单测 + 3 项 Node 对拍/超时测试）+ `flash` 子代理 Review | `[x] 已完成` |
-| **阶段 3** | [phase-3-tauri-shell.md](./phase-3-tauri-shell.md) | Tauri 2 无边框窗口 + Acrylic + 系统托盘 + 单实例 + 零侵入 `window.widget` 桥接 | `cargo check` / `cargo clippy` / `cargo test` / `npm run build` + `flash` 子代理 Review | `[ ] 已复核待开工` |
-| **阶段 4** | [phase-4-ci-and-release.md](./phase-4-ci-and-release.md) | `.github/workflows/tauri-preview.yml` + 首次 `windows-latest` 编译出单文件 `.exe` | GitHub Actions 全绿 + 产出 `<10MB` `TokenBoxes.exe` Artifact + 子代理 Review | `[ ] 待开始` |
+| **阶段 3** | [phase-3-tauri-shell.md](./phase-3-tauri-shell.md) | Tauri 2 无边框窗口 + Acrylic + 系统托盘 + 单实例 + 零侵入 `window.widget` 桥接 | `cargo check` / `cargo clippy` / `cargo test`（39+6 项）/ `custom-protocol` + `flash` 子代理 Review | `[x] 已完成` |
+| **阶段 4** | [phase-4-ci-and-release.md](./phase-4-ci-and-release.md) | `.github/workflows/tauri-preview.yml`（Windows 便携 `.exe` + `rust-v*` Pre-release） | YAML 校验 + `flash` 子代理安全与构建配置 Review（待用户确认推送触发） | `[ ] 已复核待开工` |
 | **阶段 5** | [phase-5-windows-verification.md](./phase-5-windows-verification.md) | Windows 真机全面验收、性能对比、微调与发布（`rust-v*` Pre-release / 合入 `master`） | 用户 Windows 真机对比旧版数据、启动耗时、UI 与托盘交互 | `[ ] 待开始` |
 
 ---
