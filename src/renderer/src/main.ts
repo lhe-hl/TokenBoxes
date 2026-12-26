@@ -693,11 +693,17 @@ function closePopover(): void {
 }
 
 function syncTopbarUi(): void {
-  topbarSubtitle.textContent = VIEW_META[activeView].subtitle;
-  const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
-  themeToggleButton.setAttribute("aria-label", nextThemeLabel);
-  themeToggleButton.title = nextThemeLabel;
-  themeToggleButton.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+  const nextSubtitle = VIEW_META[activeView].subtitle;
+  if (topbarSubtitle.textContent !== nextSubtitle) {
+    topbarSubtitle.textContent = nextSubtitle;
+  }
+  if (themeToggleButton.dataset.iconTheme !== theme) {
+    const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
+    themeToggleButton.dataset.iconTheme = theme;
+    themeToggleButton.setAttribute("aria-label", nextThemeLabel);
+    themeToggleButton.title = nextThemeLabel;
+    themeToggleButton.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+  }
 }
 
 function renderHeaderSection(): void {
