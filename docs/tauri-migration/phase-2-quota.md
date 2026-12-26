@@ -1,6 +1,6 @@
 # 阶段 2 计划：Rust 配额查询核心（Codex & Antigravity）
 
-> **状态**：已复核，待确认开工（已对照阶段 1 落地代码与 `scripts/scan-quota.mjs` / `src/renderer/src/quota.ts` 完成复核）  
+> **状态**：✅ 已完成（11 项配额单测 + 3 项 Node/Rust 配额对拍与超时测试全绿，`flash` 子代理 Review 闭环）  
 > **参考原版源码**：[scripts/scan-quota.mjs](../../scripts/scan-quota.mjs)、[scripts/scan-quota.test.mjs](../../scripts/scan-quota.test.mjs)  
 > **前端数据契约**：[src/renderer/src/quota.ts](../../src/renderer/src/quota.ts)
 
@@ -104,7 +104,7 @@ src-tauri/
 - 构造临时 `HOME` / `TOKENBOXES_DATA_DIR` 与 mock `CODEX_BIN` / `AGY_BIN` 脚本，分别运行 `node scripts/scan-quota.mjs` 与 Rust `fetch_quota`，校验输出 JSON 字段、数值、文案 100% 对等，并验证 `quota-cache.json` 跨语言读写互通。
 
 ### 4.3 门禁与 Review 闭环
-- `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿
-- `npm run typecheck && npm test && npm run build` 全绿
-- 独立 `flash` 子代理对照 [scripts/scan-quota.mjs](../../scripts/scan-quota.mjs) 完成 Review 并修复所有 P0/P1 问题
-- 复核阶段 3 计划文档并提交本阶段 commit
+- [x] `cargo fmt --check`、`cargo clippy --all-targets -- -D warnings`、`cargo test` 全绿（37 项单测 + 6 项端到端对拍测试）
+- [x] `npm run typecheck && npm test && npm run build` 全绿（25 项原有单测零回归）
+- [x] 独立 `flash` 子代理对抗式 Review 闭环（修复全部 4 项 P0、3 项 P1 与 4 项 P2 改进并补充回归测试）
+- [x] 复核阶段 3 计划文档并提交本阶段 commit

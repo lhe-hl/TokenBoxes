@@ -38,6 +38,24 @@ pub fn now_iso_utc() -> String {
     Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)
 }
 
+/// Format a Unix epoch timestamp in milliseconds as UTC ISO-8601 (`YYYY-MM-DDTHH:MM:SS.sssZ`).
+pub fn epoch_ms_to_iso_utc(ms: i64) -> Option<String> {
+    let dt = DateTime::<Utc>::from_timestamp_millis(ms)?;
+    Some(dt.to_rfc3339_opts(chrono::SecondsFormat::Millis, true))
+}
+
+/// Format a positive finite Unix epoch timestamp in seconds as UTC ISO-8601.
+pub fn epoch_secs_to_iso_utc(seconds: f64) -> Option<String> {
+    if !seconds.is_finite() || seconds <= 0.0 {
+        return None;
+    }
+    let ms = (seconds * 1000.0).trunc();
+    if !ms.is_finite() || ms < (i64::MIN as f64) || ms > (i64::MAX as f64) {
+        return None;
+    }
+    epoch_ms_to_iso_utc(ms as i64)
+}
+
 /// Parse an ISO-8601 / RFC 3339 timestamp string into epoch milliseconds, matching JS `Date.parse`.
 pub fn parse_timestamp_str(raw: &str) -> Option<i64> {
     let trimmed = raw.trim();
