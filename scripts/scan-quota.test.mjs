@@ -7,6 +7,7 @@ import {
   DEFAULT_QUOTA_CACHE_TTL_MS,
   fetchAntigravityQuota,
   fetchCodexQuota,
+  findCodexInIdeExtensions,
   loadQuotaCache,
   parseAntigravityUsageJson,
   parseCodexRateLimitsResult,
@@ -315,6 +316,52 @@ test("fetchAntigravityQuota caches result and serves stale cache on transient fa
     const loaded = loadQuotaCache(cachePath);
     saveQuotaCacheAtomic(cachePath, loaded);
     assert.equal(loadQuotaCache(cachePath).sources.antigravity?.status, "ready");
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("fetchCodexQuota returns neutral unsupported state for API Key mode and missing state when signed out", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-codex-auth-"));
+  const cachePath = path.join(tempDir, "quota-cache.json");
+  const fakeHome = path.join(tempDir, "home");
+
+  try {
+    const apiKeyRes = await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath,
+      queryLive: async () => ({ ok: true, result: { rateLimits: null }, authMode: "apiKey" })
+    });
+    assert.equal(apiKeyRes.status, "unsupported");
+    assert.equal(apiKeyRes.planType, "API Key");
+    assert.match(apiKeyRes.errorMessage || "", /API Key/);
+
+    const signedOutRes = await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath,
+      queryLive: async () => ({ ok: false, authMode: "signedOut", errorMessage: "unauthorized" })
+    });
+    assert.equal(signedOutRes.status, "missing");
+    assert.match(signedOutRes.errorMessage || "", /尚未登录/);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
+
+test("findCodexInIdeExtensions picks the highest versioned VS Code or Cursor extension binary", () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-ide-ext-"));
+  try {
+    const oldBin = path.join(tempDir, ".vscode", "extensions", "openai.chatgpt-0.4.2-win32-x64", "bin", "windows-x86_64", "codex.exe");
+    const newBin = path.join(tempDir, ".cursor", "extensions", "openai.chatgpt-0.5.10-win32-x64", "bin", "windows-x86_64", "codex.exe");
+    fs.mkdirSync(path.dirname(oldBin), { recursive: true });
+    fs.mkdirSync(path.dirname(newBin), { recursive: true });
+    fs.writeFileSync(oldBin, "");
+    fs.writeFileSync(newBin, "");
+
+    const found = findCodexInIdeExtensions({ home: tempDir, platform: "win32", arch: "x64" });
+    assert.equal(found, newBin);
   } finally {
     fs.rmSync(tempDir, { recursive: true, force: true });
   }

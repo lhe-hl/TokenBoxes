@@ -28,7 +28,7 @@ export interface QuotaExtraInfo {
 export interface SourceQuota {
   id: QuotaSourceId;
   name: string;
-  status: "ready" | "missing" | "error";
+  status: "ready" | "missing" | "unsupported" | "error";
   origin: "live" | "snapshot" | "none";
   planType?: string | null;
   fetchedAt: string;
@@ -184,7 +184,8 @@ function formatPlanLabel(planType: string | null | undefined): string | null {
     team: "Team",
     enterprise: "Enterprise",
     free: "Free",
-    ultra: "Ultra"
+    ultra: "Ultra",
+    "api key": "API Key"
   };
   return known[lower] ?? trimmed.charAt(0).toUpperCase() + trimmed.slice(1);
 }
@@ -376,7 +377,7 @@ function renderSourceCard(
     return section;
   }
 
-  // Missing or error empty state
+  // Missing, unsupported (e.g. API Key), or error empty state
   const empty = document.createElement("div");
   empty.className = data?.status === "error" ? "quota-empty is-error" : "quota-empty";
 
@@ -384,11 +385,11 @@ function renderSourceCard(
   msg.textContent = data?.errorMessage || meta.missingHint;
   empty.append(msg);
 
-  if (data?.status === "error") {
+  if (data?.status === "error" || data?.status === "unsupported") {
     const retry = document.createElement("button");
     retry.type = "button";
     retry.className = "quota-retry-btn";
-    retry.textContent = "重新查询";
+    retry.textContent = data.status === "unsupported" ? "重新检测" : "重新查询";
     retry.disabled = state.loading;
     retry.addEventListener("click", () => params.onRefreshSource(id));
     empty.append(retry);

@@ -233,10 +233,73 @@ function resetModelChartUi(): void {
   hiddenTrendModels.clear();
 }
 
+const INTRO_MIN_MS = 520;
+const introStartedAt = performance.now();
+const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
+let introDismissed = false;
+let chartModule: ChartModule | null = null;
+let chartModulePromise: Promise<ChartModule> | null = null;
+
+const viewSwitcher = createWaterDropletSegmented<ViewId>({
+  ariaLabel: "切换主视图",
+  tabs: [
+    { id: "stats", label: VIEW_META.stats.label },
+    { id: "quota", label: VIEW_META.quota.label }
+  ],
+  initialId: activeView,
+  reducedMotionQuery,
+  onChange: (nextView) => switchActiveView(nextView)
+});
+
 const card = document.createElement("section");
 card.className = "card";
-const headerSlot = document.createElement("div");
-headerSlot.className = "header-slot";
+
+const topbar = document.createElement("header");
+topbar.className = "topbar";
+const topbarVeil = document.createElement("span");
+topbarVeil.className = "topbar-veil";
+topbarVeil.setAttribute("aria-hidden", "true");
+
+const topbarHeading = document.createElement("div");
+topbarHeading.className = "heading";
+const topbarSubtitle = document.createElement("p");
+topbarHeading.append(viewSwitcher.el, topbarSubtitle);
+
+const topbarControls = document.createElement("div");
+topbarControls.className = "window-controls";
+
+const themeToggleButton = document.createElement("button");
+themeToggleButton.className = "window-button window-button-theme";
+themeToggleButton.type = "button";
+themeToggleButton.addEventListener("click", () => {
+  applyTheme(theme === "dark" ? "light" : "dark", true);
+  renderHeaderSection();
+  renderActiveBoard();
+});
+
+const minimizeButton = document.createElement("button");
+minimizeButton.className = "window-button";
+minimizeButton.type = "button";
+minimizeButton.textContent = "—";
+minimizeButton.setAttribute("aria-label", "最小化");
+minimizeButton.addEventListener("click", () => window.widget?.minimize());
+
+const closeButton = document.createElement("button");
+closeButton.className = "window-button window-button-close";
+closeButton.type = "button";
+closeButton.textContent = "×";
+closeButton.setAttribute("aria-label", "关闭");
+closeButton.addEventListener("click", () => window.widget?.close());
+
+topbarControls.append(themeToggleButton, minimizeButton, closeButton);
+
+const topbarTitleRow = document.createElement("div");
+topbarTitleRow.className = "title-row";
+topbarTitleRow.append(topbarHeading, topbarControls);
+topbar.append(topbarVeil, topbarTitleRow);
+
+const toolbarSlot = document.createElement("div");
+toolbarSlot.className = "toolbar-slot";
 const boardSlot = document.createElement("div");
 boardSlot.className = "board-slot";
 boardSlot.addEventListener("pointermove", (event) => {
@@ -255,28 +318,16 @@ boardSlot.addEventListener("pointerout", (event) => {
     surface.classList.remove("is-lit");
   }
 });
-card.append(headerSlot, boardSlot);
+
+function syncTopbarScrollState(): void {
+  topbar.classList.toggle("is-scrolled", card.scrollTop > 6);
+}
+
+card.addEventListener("scroll", syncTopbarScrollState, { passive: true });
+card.append(topbar, toolbarSlot, boardSlot);
 app.append(card);
 
 type ChartModule = typeof import("./usage-chart");
-
-const INTRO_MIN_MS = 520;
-const introStartedAt = performance.now();
-const reducedMotionQuery = window.matchMedia("(prefers-reduced-motion: reduce)");
-let introDismissed = false;
-let chartModule: ChartModule | null = null;
-let chartModulePromise: Promise<ChartModule> | null = null;
-
-const viewSwitcher = createWaterDropletSegmented<ViewId>({
-  ariaLabel: "切换主视图",
-  tabs: [
-    { id: "stats", label: VIEW_META.stats.label },
-    { id: "quota", label: VIEW_META.quota.label }
-  ],
-  initialId: activeView,
-  reducedMotionQuery,
-  onChange: (nextView) => switchActiveView(nextView)
-});
 
 function loadChartModule(): Promise<ChartModule> {
   if (chartModule) return Promise.resolve(chartModule);
@@ -400,7 +451,7 @@ function refreshNow(): void {
 }
 
 function syncRefreshSpinState(): void {
-  const icon = headerSlot.querySelector(".icon-refresh");
+  const icon = toolbarSlot.querySelector(".icon-refresh");
   if (!icon) return;
   if (activeView === "quota") {
     const spinning = isAnyQuotaLoading() || Date.now() < quotaManualSpinUntil;
@@ -556,6 +607,8 @@ function switchActiveView(nextView: ViewId): void {
   activeView = nextView;
   openPopover = null;
   selectingRangeEnd = false;
+  card.scrollTop = 0;
+  syncTopbarScrollState();
   renderHeaderSection();
   if (activeView === "quota") {
     disposeCharts();
@@ -613,7 +666,16 @@ function closePopover(): void {
   renderHeaderSection();
 }
 
+function syncTopbarUi(): void {
+  topbarSubtitle.textContent = VIEW_META[activeView].subtitle;
+  const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
+  themeToggleButton.setAttribute("aria-label", nextThemeLabel);
+  themeToggleButton.title = nextThemeLabel;
+  themeToggleButton.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
+}
+
 function renderHeaderSection(): void {
+  syncTopbarUi();
   card.classList.toggle("has-open-popover", openPopover !== null);
   // A re-render with the same popover open is an in-place refresh (preset click,
   // month flip...); only a fresh open should replay the entrance animation.
@@ -631,8 +693,8 @@ function renderHeaderSection(): void {
     });
     nodes.push(backdrop);
   }
-  nodes.push(renderHeader(popoverSteady));
-  headerSlot.replaceChildren(...nodes);
+  nodes.push(renderToolbar(popoverSteady));
+  toolbarSlot.replaceChildren(...nodes);
   viewSwitcher.snap();
   applyPendingEffects();
   syncRefreshSpinState();
@@ -736,53 +798,9 @@ function renderBoardSection(): void {
   }
 }
 
-function renderHeader(popoverSteady: boolean): HTMLElement {
-  const header = document.createElement("header");
-  header.className = "header";
-
-  const heading = document.createElement("div");
-  heading.className = "heading";
-  const subtitle = document.createElement("p");
-  subtitle.textContent = VIEW_META[activeView].subtitle;
-  heading.append(viewSwitcher.el, subtitle);
-
-  const windowControls = document.createElement("div");
-  windowControls.className = "window-controls";
-
-  const themeToggle = document.createElement("button");
-  themeToggle.className = "window-button window-button-theme";
-  themeToggle.type = "button";
-  const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
-  themeToggle.setAttribute("aria-label", nextThemeLabel);
-  themeToggle.title = nextThemeLabel;
-  themeToggle.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
-  themeToggle.addEventListener("click", () => {
-    applyTheme(theme === "dark" ? "light" : "dark", true);
-    renderHeaderSection();
-    renderActiveBoard();
-  });
-
-  const minimize = document.createElement("button");
-  minimize.className = "window-button";
-  minimize.type = "button";
-  minimize.textContent = "—";
-  minimize.setAttribute("aria-label", "最小化");
-  minimize.addEventListener("click", () => window.widget?.minimize());
-  const close = document.createElement("button");
-  close.className = "window-button window-button-close";
-  close.type = "button";
-  close.textContent = "×";
-  close.setAttribute("aria-label", "关闭");
-  close.addEventListener("click", () => window.widget?.close());
-  windowControls.append(themeToggle, minimize, close);
-
-  const titleRow = document.createElement("div");
-  titleRow.className = "title-row";
-  titleRow.append(heading, windowControls);
-
+function renderToolbar(popoverSteady: boolean): HTMLElement {
   if (activeView === "quota") {
-    header.append(titleRow, renderQuotaToolbar());
-    return header;
+    return renderQuotaToolbar();
   }
 
   const sources = document.createElement("div");
@@ -835,9 +853,7 @@ function renderHeader(popoverSteady: boolean): HTMLElement {
   trailing.className = "toolbar-end";
   trailing.append(refreshControl, dateControl);
   toolbar.append(sources, modelControl, trailing);
-
-  header.append(titleRow, toolbar);
-  return header;
+  return toolbar;
 }
 
 function renderQuotaToolbar(): HTMLElement {

@@ -545,6 +545,77 @@ function resolveCodexAppxBinary(platform = process.platform) {
   });
 }
 
+function compareVersionDesc(left, right) {
+  return right.localeCompare(left, undefined, { numeric: true, sensitivity: "base" });
+}
+
+export function findCodexInIdeExtensions({
+  home = os.homedir(),
+  platform = process.platform,
+  arch = process.arch
+} = {}) {
+  const extRoots = [
+    path.join(home, ".vscode", "extensions"),
+    path.join(home, ".vscode-insiders", "extensions"),
+    path.join(home, ".cursor", "extensions"),
+    path.join(home, ".windsurf", "extensions")
+  ];
+
+  const relCandidates = platform === "win32"
+    ? (arch === "arm64"
+        ? [
+            path.join("bin", "windows-arm64", "codex.exe"),
+            path.join("bin", "win32-arm64", "codex.exe"),
+            path.join("bin", "windows-x86_64", "codex.exe"),
+            path.join("bin", "win32-x64", "codex.exe"),
+            path.join("bin", "codex.exe")
+          ]
+        : [
+            path.join("bin", "windows-x86_64", "codex.exe"),
+            path.join("bin", "win32-x64", "codex.exe"),
+            path.join("bin", "windows-arm64", "codex.exe"),
+            path.join("bin", "win32-arm64", "codex.exe"),
+            path.join("bin", "codex.exe")
+          ])
+    : [
+        path.join("bin", `${platform}-${arch}`, "codex"),
+        path.join("bin", "codex")
+      ];
+
+  const extensionDirs = [];
+  for (const root of extRoots) {
+    if (!fs.existsSync(root)) continue;
+    let entries;
+    try {
+      entries = fs.readdirSync(root, { withFileTypes: true });
+    } catch {
+      continue;
+    }
+    for (const entry of entries) {
+      if (!entry.isDirectory()) continue;
+      if (!entry.name.toLowerCase().startsWith("openai.chatgpt-")) continue;
+      extensionDirs.push({ name: entry.name, fullPath: path.join(root, entry.name) });
+    }
+  }
+
+  extensionDirs.sort((a, b) => compareVersionDesc(a.name, b.name));
+
+  for (const ext of extensionDirs) {
+    for (const rel of relCandidates) {
+      const candidate = path.join(ext.fullPath, rel);
+      try {
+        if (fs.existsSync(candidate) && fs.statSync(candidate).isFile()) {
+          return candidate;
+        }
+      } catch {
+        /* skip unreadable candidate */
+      }
+    }
+  }
+
+  return null;
+}
+
 export async function findCodexBinary({
   env = process.env,
   platform = process.platform,
@@ -574,7 +645,10 @@ export async function findCodexBinary({
     if (candidate && fs.existsSync(candidate)) return candidate;
   }
 
-  return resolveCodexAppxBinary(platform);
+  const appxBin = await resolveCodexAppxBinary(platform);
+  if (appxBin) return appxBin;
+
+  return findCodexInIdeExtensions({ home, platform });
 }
 
 export function findAgyBinary({
@@ -608,12 +682,26 @@ export function findAgyBinary({
   return null;
 }
 
+function normalizeCodexAuthMode(accountResult) {
+  if (!accountResult || typeof accountResult !== "object") return "unknown";
+  if (accountResult.account === null) return "signedOut";
+  const rawType = String(accountResult.account?.type || "").trim().toLowerCase();
+  if (!rawType) return "unknown";
+  if (rawType === "apikey" || rawType === "api_key" || rawType === "api-key") return "apiKey";
+  if (rawType === "chatgpt") return "chatgpt";
+  return rawType;
+}
+
 function queryCodexAppServer(codexBin, env = process.env) {
   return new Promise((resolve) => {
     let settled = false;
     let buffer = "";
     let stderrText = "";
     let child;
+    let accountDone = false;
+    let rateLimitsDone = false;
+    let accountResult = null;
+    let rateLimitsOutcome = null;
 
     const finish = (outcome) => {
       if (settled) return;
@@ -634,6 +722,20 @@ function queryCodexAppServer(codexBin, env = process.env) {
       resolve(outcome);
     };
 
+    const maybeComplete = () => {
+      if (!rateLimitsDone || !accountDone) return;
+      const authMode = normalizeCodexAuthMode(accountResult);
+      if (rateLimitsOutcome?.ok) {
+        finish({ ok: true, result: rateLimitsOutcome.result, authMode });
+      } else {
+        finish({
+          ok: false,
+          authMode,
+          errorMessage: rateLimitsOutcome?.errorMessage || "Codex 配额读取失败"
+        });
+      }
+    };
+
     try {
       const isCmd = process.platform === "win32" && codexBin.toLowerCase().endsWith(".cmd");
       child = spawn(codexBin, ["app-server"], {
@@ -645,13 +747,19 @@ function queryCodexAppServer(codexBin, env = process.env) {
     } catch (error) {
       finish({
         ok: false,
+        authMode: "unknown",
         errorMessage: `无法启动 Codex 服务：${error instanceof Error ? error.message : String(error)}`
       });
       return;
     }
 
     const timer = setTimeout(() => {
-      finish({ ok: false, errorMessage: "Codex 实时配额查询超时" });
+      if (rateLimitsDone) {
+        accountDone = true;
+        maybeComplete();
+        return;
+      }
+      finish({ ok: false, authMode: "unknown", errorMessage: "Codex 实时配额查询超时" });
     }, CODEX_TIMEOUT_MS);
 
     child.stdout.on("data", (chunk) => {
@@ -669,7 +777,11 @@ function queryCodexAppServer(codexBin, env = process.env) {
         }
         if (message.id === 1) {
           if (message.error) {
-            finish({ ok: false, errorMessage: message.error.message || "Codex 初始化失败" });
+            finish({
+              ok: false,
+              authMode: "unknown",
+              errorMessage: message.error.message || "Codex 初始化失败"
+            });
             return;
           }
           try {
@@ -679,16 +791,22 @@ function queryCodexAppServer(codexBin, env = process.env) {
             child.stdin.write(
               `${JSON.stringify({ jsonrpc: "2.0", id: 2, method: "account/rateLimits/read", params: {} })}\n`
             );
+            child.stdin.write(
+              `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "account/read", params: {} })}\n`
+            );
           } catch {
-            finish({ ok: false, errorMessage: "Codex 通信通道已断开" });
+            finish({ ok: false, authMode: "unknown", errorMessage: "Codex 通信通道已断开" });
           }
         } else if (message.id === 2) {
-          if (message.error) {
-            finish({ ok: false, errorMessage: message.error.message || "Codex 配额读取失败" });
-            return;
-          }
-          finish({ ok: true, result: message.result });
-          return;
+          rateLimitsDone = true;
+          rateLimitsOutcome = message.error
+            ? { ok: false, errorMessage: message.error.message || "Codex 配额读取失败" }
+            : { ok: true, result: message.result };
+          maybeComplete();
+        } else if (message.id === 3) {
+          accountDone = true;
+          accountResult = message.error ? null : message.result;
+          maybeComplete();
         }
       }
     });
@@ -700,13 +818,20 @@ function queryCodexAppServer(codexBin, env = process.env) {
     child.on("error", (error) => {
       finish({
         ok: false,
+        authMode: "unknown",
         errorMessage: `Codex 进程异常：${error instanceof Error ? error.message : String(error)}`
       });
     });
 
     child.on("close", (code) => {
+      if (rateLimitsDone) {
+        accountDone = true;
+        maybeComplete();
+        return;
+      }
       finish({
         ok: false,
+        authMode: "unknown",
         errorMessage: stderrText.trim()
           ? `Codex 配额查询失败（退出码 ${code ?? "unknown"}）`
           : "Codex 服务未返回配额信息"
@@ -723,7 +848,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
         })}\n`
       );
     } catch {
-      finish({ ok: false, errorMessage: "无法向 Codex 发送初始化请求" });
+      finish({ ok: false, authMode: "unknown", errorMessage: "无法向 Codex 发送初始化请求" });
     }
   });
 }
@@ -796,9 +921,10 @@ export async function fetchCodexQuota({
 
   const fetchedAt = new Date(nowMs).toISOString();
   let liveError = null;
+  let authMode = "unknown";
 
-  if (typeof queryLive === "function") {
-    const liveOutcome = await queryLive();
+  const handleLiveOutcome = async (liveOutcome) => {
+    authMode = liveOutcome?.authMode || "unknown";
     if (liveOutcome?.ok) {
       const parsed = parseCodexRateLimitsResult(liveOutcome.result, fetchedAt);
       if (parsed) {
@@ -806,26 +932,44 @@ export async function fetchCodexQuota({
         return parsed;
       }
       liveError = "当前 Codex 账号未返回订阅配额";
-    } else {
-      liveError = liveOutcome?.errorMessage || "Codex 实时配额查询失败";
+      return null;
     }
+    liveError = liveOutcome?.errorMessage || "Codex 实时配额查询失败";
+    return null;
+  };
+
+  if (typeof queryLive === "function") {
+    const ready = await handleLiveOutcome(await queryLive());
+    if (ready) return ready;
   } else {
     const codexBin = await findCodexBinary({ env, home });
     if (codexBin) {
-      const liveOutcome = await queryCodexAppServer(codexBin, env);
-      if (liveOutcome.ok) {
-        const parsed = parseCodexRateLimitsResult(liveOutcome.result, fetchedAt);
-        if (parsed) {
-          await persistSourceToCache(cachePath, "codex", parsed);
-          return parsed;
-        }
-        liveError = "当前 Codex 账号未返回订阅配额";
-      } else {
-        liveError = liveOutcome.errorMessage;
-      }
+      const ready = await handleLiveOutcome(await queryCodexAppServer(codexBin, env));
+      if (ready) return ready;
     } else {
       liveError = "未检测到 Codex 可执行程序";
     }
+  }
+
+  // API Key mode has no ChatGPT subscription window quota: show a clear neutral state instead of stale data or red error.
+  if (authMode === "apiKey") {
+    return {
+      id: "codex",
+      name: "Codex",
+      status: "unsupported",
+      origin: "none",
+      planType: "API Key",
+      fetchedAt,
+      snapshotAt: null,
+      groups: [],
+      extra: null,
+      errorMessage: "当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口",
+      cached: false
+    };
+  }
+
+  if (authMode === "signedOut") {
+    liveError = "Codex 当前尚未登录 ChatGPT 账号";
   }
 
   const snapshot = readCodexSnapshotQuota({ home, env, fetchedAt });
@@ -848,6 +992,22 @@ export async function fetchCodexQuota({
 
   const cachedFallback = fallbackWithCache(cachedEntry, liveError);
   if (cachedFallback) return cachedFallback;
+
+  if (authMode === "signedOut") {
+    return {
+      id: "codex",
+      name: "Codex",
+      status: "missing",
+      origin: "none",
+      planType: null,
+      fetchedAt,
+      snapshotAt: null,
+      groups: [],
+      extra: null,
+      errorMessage: "Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额",
+      cached: false
+    };
+  }
 
   const codexRoot = env.CODEX_HOME || path.join(home, ".codex");
   const hasCodexDir = fs.existsSync(codexRoot);
