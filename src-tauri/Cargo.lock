@@ -3534,7 +3534,7 @@ dependencies = [
 
 [[package]]
 name = "tokenboxes"
-version = "0.6.2"
+version = "1.0.0-beta.1"
 dependencies = [
  "chrono",
  "rayon",

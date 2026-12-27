@@ -44,7 +44,7 @@
    - `npm run typecheck`
    - `npm test`
    - `npm run build`（生成 `dist/renderer/`，必须在编译 `custom-protocol` 前完成）
-5. 版本一致性校验：`package.json`、`src-tauri/tauri.conf.json`、`cargo metadata`（`tokenboxes`）三方版本号必须一致；`rust-v*` 标签构建时同步校验标签前缀与版本号一致。
+5. 版本一致性校验：Rust/Tauri 线独立使用 `1.0.0-beta.1`（不耦合 Electron `package.json` 的 `0.6.x` 线），仅校验 `src-tauri/tauri.conf.json` 与 `cargo metadata`（`tokenboxes`）一致；`rust-v*` 标签构建时同步校验标签与 Rust 版本号一致。
 6. Rust 质量门禁与测试（在 `src-tauri/` 下拆分为独立单命令步骤，包含真实 Windows 路径、`.cmd` 包装与子进程树终止测试）：
    - `cargo fmt --check`
    - `cargo clippy --all-targets --all-features -- -D warnings`

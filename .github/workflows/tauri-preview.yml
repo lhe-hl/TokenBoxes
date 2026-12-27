@@ -59,7 +59,7 @@ jobs:
         shell: pwsh
         run: npm run build
 
-      - name: Verify version consistency across package.json, tauri.conf.json, Cargo.toml, and tag
+      - name: Verify version consistency across tauri.conf.json, Cargo.toml, and tag
         shell: pwsh
         env:
           REF_TYPE: ${{ github.ref_type }}
@@ -67,21 +67,20 @@ jobs:
         run: |
           $ErrorActionPreference = "Stop"
           $PSNativeCommandUseErrorActionPreference = $true
-          $pkgVer = (Get-Content -Raw package.json | ConvertFrom-Json).version
           $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
           $cargoMeta = cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
           $cargoVer = ($cargoMeta.packages | Where-Object { $_.name -eq "tokenboxes" } | Select-Object -First 1).version
           if (-not $cargoVer) {
             throw "Failed to parse tokenboxes version from cargo metadata"
           }
-          Write-Host "Versions: package.json=$pkgVer, tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
-          if ($pkgVer -ne $tauriVer -or $pkgVer -ne $cargoVer) {
-            throw "Version mismatch: package.json ($pkgVer), tauri.conf.json ($tauriVer), Cargo.toml ($cargoVer)"
+          Write-Host "Versions: tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          if ($tauriVer -ne $cargoVer) {
+            throw "Version mismatch: tauri.conf.json ($tauriVer), Cargo.toml ($cargoVer)"
           }
           if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "rust-v*") {
             $tagCore = $env:REF_NAME.Substring("rust-v".Length)
-            if ($tagCore -ne $pkgVer -and -not $tagCore.StartsWith("$pkgVer-")) {
-              throw "Tag $($env:REF_NAME) does not match package version $pkgVer (expected rust-v$pkgVer or rust-v$pkgVer-*)"
+            if ($tagCore -ne $tauriVer -and -not $tagCore.StartsWith("$tauriVer-")) {
+              throw "Tag $($env:REF_NAME) does not match Rust version $tauriVer (expected rust-v$tauriVer or rust-v$tauriVer-*)"
             }
           }
 
@@ -118,7 +117,7 @@ jobs:
           if (-not (Test-Path $srcExe)) {
             throw "Expected binary not found at $srcExe"
           }
-          $version = (Get-Content -Raw package.json | ConvertFrom-Json).version
+          $version = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
           if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "rust-v*") {
             $exeName = "TokenBoxes-$($env:REF_NAME).exe"
           } else {
