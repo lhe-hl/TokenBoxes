@@ -1,6 +1,6 @@
 [package]
 name = "tokenboxes"
-version = "1.0.0-beta.1"
+version = "1.0.0"
 description = "Windows desktop widget for local AI token usage"
 edition = "2021"
 
