@@ -3,7 +3,8 @@ name: release
 on:
   push:
     tags:
-      - "v*"
+      # Electron 0.x maintenance line; 1.0+ releases are built by tauri-preview.yml
+      - "v0.*"
   workflow_dispatch:
 
 # The default workflow token is read-only; publishing a Release needs contents:write.

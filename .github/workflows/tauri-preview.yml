@@ -1,0 +1,232 @@
+name: tauri-preview
+
+on:
+  push:
+    branches:
+      - "refactor/tauri-rust"
+    tags:
+      - "v1.*"
+      - "v[2-9].*"
+      - "rust-v*"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: tauri-preview-${{ github.ref }}
+  cancel-in-progress: ${{ !startsWith(github.ref, 'refs/tags/') }}
+
+jobs:
+  build-windows:
+    name: Build Portable Windows EXE (Tauri 2 + Rust)
+    runs-on: windows-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      exe_name: ${{ steps.package.outputs.exe_name }}
+      version: ${{ steps.package.outputs.version }}
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          workspaces: "src-tauri -> target"
+
+      - name: Install frontend dependencies (skip Electron binary)
+        shell: pwsh
+        env:
+          ELECTRON_SKIP_BINARY_DOWNLOAD: "1"
+        run: npm ci
+
+      - name: Typecheck frontend
+        shell: pwsh
+        run: npm run typecheck
+
+      - name: Run Node regression tests
+        shell: pwsh
+        run: npm test
+
+      - name: Build frontend bundle (dist/renderer)
+        shell: pwsh
+        run: npm run build
+
+      - name: Verify version consistency across tauri.conf.json, Cargo.toml, and tag
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $tauriVer = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          $cargoMeta = cargo metadata --manifest-path src-tauri/Cargo.toml --no-deps --format-version 1 | ConvertFrom-Json
+          $cargoVer = ($cargoMeta.packages | Where-Object { $_.name -eq "tokenboxes" } | Select-Object -First 1).version
+          if (-not $cargoVer) {
+            throw "Failed to parse tokenboxes version from cargo metadata"
+          }
+          Write-Host "Versions: tauri.conf.json=$tauriVer, Cargo.toml=$cargoVer"
+          if ($tauriVer -ne $cargoVer) {
+            throw "Version mismatch: tauri.conf.json ($tauriVer), Cargo.toml ($cargoVer)"
+          }
+          if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "rust-v*") {
+            $tagCore = $env:REF_NAME.Substring("rust-v".Length)
+            if ($tagCore -ne $tauriVer -and -not $tagCore.StartsWith("$tauriVer-")) {
+              throw "Tag $($env:REF_NAME) does not match Rust version $tauriVer (expected rust-v$tauriVer or rust-v$tauriVer-*)"
+            }
+          } elseif ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "v*") {
+            $tagCore = $env:REF_NAME.Substring(1)
+            if ($tagCore -ne $tauriVer) {
+              throw "Tag $($env:REF_NAME) does not match Rust version $tauriVer (expected v$tauriVer)"
+            }
+          }
+
+      - name: Check Rust formatting
+        shell: pwsh
+        working-directory: src-tauri
+        run: cargo fmt --check
+
+      - name: Run Rust Clippy (all targets and features)
+        shell: pwsh
+        working-directory: src-tauri
+        run: cargo clippy --all-targets --all-features -- -D warnings
+
+      - name: Run Rust unit and Node/Rust parity tests
+        shell: pwsh
+        working-directory: src-tauri
+        run: cargo test -- --nocapture
+
+      - name: Build single-file portable Windows executable
+        shell: pwsh
+        working-directory: src-tauri
+        run: cargo build --release --features custom-protocol
+
+      - name: Package portable EXE and SHA-256 checksum
+        id: package
+        shell: pwsh
+        env:
+          REF_TYPE: ${{ github.ref_type }}
+          REF_NAME: ${{ github.ref_name }}
+        run: |
+          $ErrorActionPreference = "Stop"
+          $PSNativeCommandUseErrorActionPreference = $true
+          $srcExe = "src-tauri/target/release/tokenboxes.exe"
+          if (-not (Test-Path $srcExe)) {
+            throw "Expected binary not found at $srcExe"
+          }
+          $version = (Get-Content -Raw src-tauri/tauri.conf.json | ConvertFrom-Json).version
+          if ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "rust-v*") {
+            $exeName = "TokenBoxes-$($env:REF_NAME).exe"
+          } elseif ($env:REF_TYPE -eq "tag" -and $env:REF_NAME -like "v*") {
+            $exeName = "TokenBoxes-$($env:REF_NAME.Substring(1)).exe"
+          } else {
+            $exeName = "TokenBoxes-rust-$version.exe"
+          }
+
+          $distDir = (New-Item -ItemType Directory -Force -Path "dist-rust").FullName
+          $destExe = Join-Path $distDir $exeName
+          Copy-Item -Path $srcExe -Destination $destExe -Force
+
+          $sizeBytes = (Get-Item $destExe).Length
+          $sizeMb = [Math]::Round($sizeBytes / 1MB, 2)
+          $hash = (Get-FileHash -Path $destExe -Algorithm SHA256).Hash.ToLowerInvariant()
+          $utf8NoBom = [System.Text.UTF8Encoding]::new($false)
+          [System.IO.File]::WriteAllText((Join-Path $distDir "SHA256SUMS.txt"), "$hash  $exeName`n", $utf8NoBom)
+
+          "exe_name=$exeName" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+          "version=$version" | Out-File -FilePath $env:GITHUB_OUTPUT -Append -Encoding utf8
+
+          @"
+          ### TokenBoxes Rust / Tauri 2 Portable Build
+          - **File**: ``$exeName``
+          - **Size**: **$sizeMb MB** ($sizeBytes bytes)
+          - **SHA-256**: ``$hash``
+          "@ | Out-File -FilePath $env:GITHUB_STEP_SUMMARY -Append -Encoding utf8
+
+      - name: Upload portable Windows executable artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: tokenboxes-windows-portable
+          path: dist-rust/
+          retention-days: 7
+          if-no-files-found: error
+
+  publish-release:
+    name: Publish GitHub Release (v1+ / rust-v*)
+    needs: build-windows
+    if: startsWith(github.ref, 'refs/tags/v') || startsWith(github.ref, 'refs/tags/rust-v')
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: tokenboxes-windows-portable
+          path: dist-rust
+
+      - name: Create or update GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          TAG_NAME: ${{ github.ref_name }}
+          EXE_NAME: ${{ needs.build-windows.outputs.exe_name }}
+        run: |
+          set -euo pipefail
+          EXE_PATH="dist-rust/${EXE_NAME}"
+          SUM_PATH="dist-rust/SHA256SUMS.txt"
+          test -f "$EXE_PATH"
+          test -f "$SUM_PATH"
+          SHA256="$(awk '{print $1}' "$SUM_PATH")"
+          SIZE_MB="$(awk -v s="$(wc -c < "$EXE_PATH")" 'BEGIN { printf "%.2f", s / 1048576 }')"
+
+          IS_PRERELEASE=false
+          if [[ "$TAG_NAME" == rust-v* || "$TAG_NAME" == *-* ]]; then
+            IS_PRERELEASE=true
+          fi
+
+          if [ "$IS_PRERELEASE" = true ]; then
+            NOTES=$(cat <<EOF
+          TokenBoxes Tauri 2 + Rust 便携测试版（Pre-release，不覆盖当前 Latest）。
+
+          - 单文件便携版：\`${EXE_NAME}\`（约 ${SIZE_MB} MB）
+          - SHA-256：\`${SHA256}\`
+          - 自动沿用原 \`%LOCALAPPDATA%\\TokenBoxes\\usage-ledger.json\` 与 \`quota-cache.json\`。
+          EOF
+            )
+            CREATE_FLAGS=(--prerelease --latest=false)
+            EDIT_FLAGS=(--prerelease --latest=false)
+          else
+            NOTES=$(cat <<EOF
+          Windows 用户可直接下载 \`${EXE_NAME}\`（约 ${SIZE_MB} MB），免安装双击运行。
+
+          - SHA-256：\`${SHA256}\`
+          - 自动沿用原 \`%LOCALAPPDATA%\\TokenBoxes\\usage-ledger.json\` 本地账本数据。
+          EOF
+            )
+            CREATE_FLAGS=(--latest)
+            EDIT_FLAGS=(--prerelease=false --latest)
+          fi
+
+          status_code="$(gh api -i "repos/${GH_REPO}/releases/tags/${TAG_NAME}" 2>/dev/null | awk 'NR==1 {print $2}' || true)"
+          if [ "$status_code" = "200" ]; then
+            gh release upload "$TAG_NAME" "$EXE_PATH" "$SUM_PATH" --clobber
+            gh release edit "$TAG_NAME" --notes "$NOTES" "${EDIT_FLAGS[@]}"
+          else
+            gh release create "$TAG_NAME" "$EXE_PATH" "$SUM_PATH" \
+              --verify-tag \
+              --title "TokenBoxes ${TAG_NAME}" \
+              --notes "$NOTES" \
+              "${CREATE_FLAGS[@]}"
+          fi
