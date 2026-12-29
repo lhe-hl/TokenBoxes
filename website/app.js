@@ -44,6 +44,8 @@
   if (replayBtn) replayBtn.addEventListener("click", replaySplash);
 
   /* 2. Rule 5: Water Droplet Surface Tension Segmented Control */
+  const allSwitchers = [];
+
   function createWaterDropletSegmented(rootEl, onChange) {
     if (!rootEl) return null;
     const thumbEl = rootEl.querySelector(".water-thumb");
@@ -68,6 +70,7 @@
 
     function snapTo(tabEl) {
       const m = measureTab(tabEl);
+      if (m.width <= 0) return;
       x = targetX = m.left;
       w = targetW = m.width;
       v = 0;
@@ -76,7 +79,7 @@
     }
 
     function step(now) {
-      const dt = Math.min(0.032, (now - lastTs) / 1000);
+      const dt = Math.min(0.032, Math.max(0.001, (now - lastTs) / 1000));
       lastTs = now;
       const f = -k * (x - targetX) - c * v;
       v += f * dt;
@@ -109,16 +112,18 @@
       }
 
       const m = measureTab(tabEl);
-      targetX = m.left;
-      targetW = m.width;
+      if (m.width > 0) {
+        targetX = m.left;
+        targetW = m.width;
 
-      if (!animate || reducedMotion.matches) {
-        window.cancelAnimationFrame(raf);
-        raf = 0;
-        snapTo(tabEl);
-      } else if (!raf) {
-        lastTs = performance.now();
-        raf = window.requestAnimationFrame(step);
+        if (!animate || reducedMotion.matches) {
+          window.cancelAnimationFrame(raf);
+          raf = 0;
+          snapTo(tabEl);
+        } else if (!raf) {
+          lastTs = performance.now();
+          raf = window.requestAnimationFrame(step);
+        }
       }
 
       if (onChange) onChange(tabEl);
@@ -139,26 +144,36 @@
       ro.observe(rootEl);
     }
 
-    return {
+    const controller = {
+      getActive() {
+        return tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
+      },
+      snap() {
+        const active = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
+        if (!raf) snapTo(active);
+      },
       selectByPredicate(pred, animate = true) {
         const found = tabs.find(pred);
         if (found) selectTab(found, animate);
       }
     };
+
+    allSwitchers.push(controller);
+    return controller;
   }
 
   /* 3. Hero Showcase Switcher */
   const HERO_META = {
     light: {
       src: "./assets/preview-light.jpg",
-      caption: "v0.3.0 实机全窗：6 大来源图标、39.54 亿累计消耗、$1,119 估算成本与 5 档青绿年度热力图",
-      title: "TokenBoxes v0.3.0 · 日光全景（全量累计 + 年度热力图）",
+      caption: "使用统计全景：6 大来源水滴切换、39.54 亿累计消耗、$1,119 估算成本与 5 档青绿年度热力图",
+      title: "TokenBoxes · 日光全景（全量累计 + 年度热力图）",
       desc: "左上角 6 家来源图标一键切换；主卡清晰汇总 3,953,631,506 真实消耗与 89% 缓存命中率，底部按四分位 5 档着色呈现近一年编码活跃度。"
     },
     dark: {
       src: "./assets/preview-dark.jpg",
-      caption: "v0.3.0 暗夜 Obsidian Mica：低眩光深色玻璃、青绿夜色热力图，夜间编码不刺眼",
-      title: "TokenBoxes v0.3.0 · 暗夜全景（Obsidian Mica 深色主题）",
+      caption: "暗夜 Obsidian Mica：低眩光深色玻璃、青绿夜色热力图，夜间编码不刺眼",
+      title: "TokenBoxes · 暗夜全景（Obsidian Mica 深色主题）",
       desc: "暗夜环境光场搭配透明玻璃边框与夜色青绿热力图，一键跟随 Windows 系统深色模式或手动切换。"
     }
   };
@@ -181,7 +196,84 @@
     }
   });
 
-  /* 4. Dual Theme (Daylight Default <-> Obsidian Mica Dark) */
+  /* 4. New v1.0.0 Quota Spotlight Switcher (Light <-> Dark) */
+  const QUOTA_META = {
+    light: {
+      src: "./assets/quota-light.jpg",
+      caption: "实时水位 · 翡翠 / 暖琥珀 / 珊瑚红三档语义预警",
+      title: "用量情况 · Codex 与 Antigravity 实时账户配额（日光浅色）",
+      desc: "顶部水滴胶囊切换至「用量情况」；Codex Plus 展示 5 小时窗口 46% 剩余与 7 天周窗口 92% 剩余，Antigravity 按 Gemini Models 与 Claude and GPT models 分组展示双窗口水位及精确重置倒计时。"
+    },
+    dark: {
+      src: "./assets/quota-dark.jpg",
+      caption: "暗夜 Obsidian Mica · 深色玻璃下的实时配额水位与倒计时",
+      title: "用量情况 · Codex 与 Antigravity 实时账户配额（暗夜 Mica）",
+      desc: "深色玻璃主题下的实时配额面板，清透高亮水晶刷新按钮配合 5 分钟自动刷新，夜间一眼看清各窗口余量与重置时刻。"
+    }
+  };
+
+  const quotaStage = document.getElementById("quota-stage");
+  const quotaCaption = document.getElementById("quota-caption");
+  const quotaImgs = Array.from(document.querySelectorAll("[data-quota-img]"));
+
+  const quotaSwitcher = createWaterDropletSegmented(document.getElementById("quota-switcher"), (tabEl) => {
+    const mode = tabEl.getAttribute("data-quota-tab") || "light";
+    const meta = QUOTA_META[mode] || QUOTA_META.light;
+    for (const img of quotaImgs) {
+      img.classList.toggle("is-active", img.getAttribute("data-quota-img") === mode);
+    }
+    if (quotaCaption) quotaCaption.textContent = meta.caption;
+    if (quotaStage) {
+      quotaStage.setAttribute("data-zoom-src", meta.src);
+      quotaStage.setAttribute("data-zoom-title", meta.title);
+      quotaStage.setAttribute("data-zoom-desc", meta.desc);
+    }
+  });
+
+  /* 5. New v1.0.0 Model Charts 3-View Switcher */
+  const CHARTS_META = {
+    "trends-light": {
+      src: "./assets/model-trends-light.jpg",
+      caption:
+        "悬停 11:00 弹出各模型精确排序明细（gemini-4-neon 559.06 万、gpt-6.3-astra 176.85 万），下方环形图实时联动高亮。",
+      title: "分模型每小时用量趋势 + 模型占比环形图（日光浅色）",
+      desc: "多条曲线对比各主力模型在不同时段的真实脉冲，悬停自动按用量降序展示浮窗明细；点击上方图例可独立显隐任意模型曲线，下方环形图与右侧列表双向联动高亮。"
+    },
+    "trends-dark": {
+      src: "./assets/model-trends-dark.jpg",
+      caption:
+        "暗夜 Obsidian Mica 下的分模型每小时趋势与 2191.5 万 tokens 占比环形图（gpt-6.3-astra 63%、gemini-4-neon 23%）。",
+      title: "分模型每小时用量趋势 + 模型占比环形图（暗夜 Mica）",
+      desc: "深色玻璃主题下自动切换高对比暗夜调色板，折线与环形图分色统一，一眼辨识主力模型与时段交替。"
+    },
+    overview: {
+      src: "./assets/model-overview.jpg",
+      caption:
+        "全部历史视图：近一年 5 档青绿热力图搭配 52.5 亿 tokens 模型总占比，40 个归一化模型支持一键展开全部。",
+      title: "近一年热力图 + 全量 52.5 亿 Tokens（40 个模型）占比总览",
+      desc: "选择「全部」日期范围时呈现年度活跃热力图与全量模型占比环形图：自动合并思考等级与格式别名，默认展示前 5 主力模型，点击底部胶囊可展开全部 40 个模型明细。"
+    }
+  };
+
+  const chartsStage = document.getElementById("charts-stage");
+  const chartsCaption = document.getElementById("charts-caption");
+  const chartsImgs = Array.from(document.querySelectorAll("[data-chart-img]"));
+
+  const chartsSwitcher = createWaterDropletSegmented(document.getElementById("charts-switcher"), (tabEl) => {
+    const mode = tabEl.getAttribute("data-chart-tab") || "trends-light";
+    const meta = CHARTS_META[mode] || CHARTS_META["trends-light"];
+    for (const img of chartsImgs) {
+      img.classList.toggle("is-active", img.getAttribute("data-chart-img") === mode);
+    }
+    if (chartsCaption) chartsCaption.textContent = meta.caption;
+    if (chartsStage) {
+      chartsStage.setAttribute("data-zoom-src", meta.src);
+      chartsStage.setAttribute("data-zoom-title", meta.title);
+      chartsStage.setAttribute("data-zoom-desc", meta.desc);
+    }
+  });
+
+  /* 6. Dual Theme (Daylight Default <-> Obsidian Mica Dark) */
   function getInitialTheme() {
     try {
       const saved = window.localStorage.getItem(THEME_KEY);
@@ -192,7 +284,7 @@
     return "light";
   }
 
-  function applyTheme(theme, persist, syncHero) {
+  function applyTheme(theme, persist, syncPreviews) {
     document.documentElement.dataset.theme = theme;
     if (persist) {
       try {
@@ -201,8 +293,20 @@
         /* ignore */
       }
     }
-    if (syncHero && heroSwitcher) {
-      heroSwitcher.selectByPredicate((t) => t.getAttribute("data-shot-tab") === theme, true);
+    if (syncPreviews) {
+      if (heroSwitcher) {
+        heroSwitcher.selectByPredicate((t) => t.getAttribute("data-shot-tab") === theme, true);
+      }
+      if (quotaSwitcher) {
+        quotaSwitcher.selectByPredicate((t) => t.getAttribute("data-quota-tab") === theme, true);
+      }
+      if (chartsSwitcher) {
+        const curChartTab = chartsSwitcher.getActive()?.getAttribute("data-chart-tab");
+        if (curChartTab !== "overview") {
+          const targetChartTab = theme === "dark" ? "trends-dark" : "trends-light";
+          chartsSwitcher.selectByPredicate((t) => t.getAttribute("data-chart-tab") === targetChartTab, true);
+        }
+      }
     }
   }
 
@@ -217,7 +321,7 @@
     });
   }
 
-  /* 5. Rule 9: Breathing Data — Odometer & Meniscus Liquid Cup */
+  /* 7. Rule 9: Breathing Data — Odometer & Meniscus Liquid Cup */
   const SCENARIOS = {
     all: {
       total: "3,953,631,506",
@@ -293,7 +397,17 @@
     if (accNodes.level) accNodes.level.style.transform = `translateY(${s.levelY}px)`;
   });
 
-  /* 6. Pointer-Following Specular Sheen (Event Delegation) */
+  // Re-snap all water droplet thumbs once web fonts settle
+  window.addEventListener("load", () => {
+    for (const sw of allSwitchers) sw.snap();
+  });
+  if (document.fonts && document.fonts.ready) {
+    document.fonts.ready.then(() => {
+      for (const sw of allSwitchers) sw.snap();
+    });
+  }
+
+  /* 8. Pointer-Following Specular Sheen (Event Delegation) */
   if (!reducedMotion.matches) {
     document.addEventListener(
       "pointermove",
@@ -308,7 +422,7 @@
     );
   }
 
-  /* 7. Rule 6: 0.20s In-Place Zoom Lightbox with Zero-Ghost Text Isolation */
+  /* 9. Rule 6: 0.20s In-Place Zoom Lightbox with Zero-Ghost Text Isolation */
   const backdrop = document.getElementById("detail-backdrop");
   const detailShell = document.getElementById("detail-morph-shell");
   const detailImg = document.getElementById("detail-img");
@@ -424,7 +538,7 @@
     if (event.key === "Escape" && isZoomOpen) closeCardInPlace();
   });
 
-  /* 8. Rule 7 (Parabolic Droplet Flight) + Rule 8 (Emerald Sparkle Burst & Completion Timestamp Snackbar) */
+  /* 10. Rule 7 (Parabolic Droplet Flight) + Rule 8 (Emerald Sparkle Burst & Completion Timestamp Snackbar) */
   const navTarget = document.getElementById("nav-status-target");
   const snackbar = document.getElementById("glass-snackbar");
   const snackMsg = document.getElementById("snack-msg");
@@ -528,11 +642,15 @@
         const original = btn.textContent;
         btn.textContent = "已复制";
         burstEmeraldSparkles(btn);
-        launchDropletFlight(btn, navTarget, () => {
-          if (navTarget) {
-            navTarget.classList.add("is-hit");
-            burstEmeraldSparkles(navTarget);
-            window.setTimeout(() => navTarget.classList.remove("is-hit"), 320);
+        const flightTarget =
+          navTarget && navTarget.getBoundingClientRect().width > 0
+            ? navTarget
+            : document.querySelector(".brand");
+        launchDropletFlight(btn, flightTarget, () => {
+          if (flightTarget) {
+            flightTarget.classList.add("is-hit");
+            burstEmeraldSparkles(flightTarget);
+            window.setTimeout(() => flightTarget.classList.remove("is-hit"), 320);
           }
         });
         showGlassSnackbar(`已复制${label}`);
@@ -545,7 +663,7 @@
     });
   }
 
-  /* 9. Scroll Reveal */
+  /* 11. Scroll Reveal */
   const reveals = Array.from(document.querySelectorAll(".reveal"));
   const revealVisible = () => {
     const triggerBottom = window.innerHeight + 120;
@@ -576,7 +694,13 @@
     for (const el of reveals) el.classList.add("is-visible");
   }
 
-  /* 10. Dynamic Latest GitHub Release Sync (Fallback: v0.3.0) */
+  /* 12. Dynamic Latest GitHub Release Sync (Fallback: v1.0.0) */
+  function formatExeSize(bytes) {
+    if (!bytes || !Number.isFinite(bytes)) return "exe";
+    const mb = bytes / (1024 * 1024);
+    return mb < 20 ? `约 ${mb.toFixed(1)} MB` : `约 ${Math.round(mb)} MB`;
+  }
+
   async function syncLatestRelease() {
     try {
       const res = await fetch("https://api.github.com/repos/lhe-hl/TokenBoxes/releases/latest", {
@@ -604,17 +728,17 @@
         for (const el of document.querySelectorAll("[data-download-exe]")) {
           el.setAttribute("href", exeAsset.browser_download_url);
         }
-        const sizeMb = exeAsset.size ? `约 ${Math.round(exeAsset.size / (1024 * 1024))} MB` : "exe";
+        const sizeMb = formatExeSize(exeAsset.size);
         for (const el of document.querySelectorAll("[data-exe-meta]")) {
           el.textContent = sizeMb;
         }
         const note = document.getElementById("release-note");
         if (note) {
-          note.textContent = `支持 Windows 10 / 11 · ${exeAsset.name}（${sizeMb}）· 首次运行若 Windows SmartScreen 提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可。`;
+          note.textContent = `支持 Windows 10 / 11（复用系统预装 Edge WebView2）· ${exeAsset.name}（${sizeMb}）· 首次运行若 Windows SmartScreen 提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可。`;
         }
       }
     } catch {
-      /* offline or rate-limited: keep v0.3.0 defaults */
+      /* offline or rate-limited: keep v1.0.0 defaults */
     }
   }
 
