@@ -332,7 +332,29 @@ async function loadDatabaseSync() {
   }
 }
 
-async function scanZcode(ledger, home, rangeEndMs) {
+function normalizeScanLang(raw) {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed === "en" || trimmed.startsWith("en-")) return "en";
+  }
+  return "zh-CN";
+}
+
+function scanErrorMessages(lang) {
+  if (lang === "en") {
+    return {
+      noNodeSqlite: "Current Node.js version does not support node:sqlite (requires >= 22.5)",
+      zcodeReadFailed: "Failed to read local Zcode database"
+    };
+  }
+  return {
+    noNodeSqlite: "当前 Node.js 版本不支持 node:sqlite（需 >= 22.5）",
+    zcodeReadFailed: "Zcode 本地数据库读取失败"
+  };
+}
+
+async function scanZcode(ledger, home, rangeEndMs, lang = "zh-CN") {
+  const errMsg = scanErrorMessages(lang);
   const file = path.join(home, ".zcode", "cli", "db", "db.sqlite");
   const sourceLedger = ensureSqliteSourceLedger(ledger, "zcode");
   const DatabaseSync = await loadDatabaseSync();
@@ -350,7 +372,7 @@ async function scanZcode(ledger, home, rangeEndMs) {
         name: "Zcode",
         status: !present && !hasData ? "missing" : hasData ? "ready" : "error",
         sourcePresent: present,
-        errorMessage: present ? "当前 Node.js 版本不支持 node:sqlite（需 >= 22.5）" : undefined,
+        errorMessage: present ? errMsg.noNodeSqlite : undefined,
         days: existingDays
       })
     };
@@ -405,13 +427,14 @@ async function scanZcode(ledger, home, rangeEndMs) {
       name: "Zcode",
       status,
       sourcePresent: synced.sourcePresent,
-      errorMessage: synced.error ? "Zcode 本地数据库读取失败" : undefined,
+      errorMessage: synced.error ? errMsg.zcodeReadFailed : undefined,
       days: synced.days
     })
   };
 }
 
-async function scanAntigravity(ledger, home, rangeEnd) {
+async function scanAntigravity(ledger, home, rangeEnd, lang = "zh-CN") {
+  const errMsg = scanErrorMessages(lang);
   const roots = [
     "antigravity/conversations",
     "antigravity-cli/conversations",
@@ -443,7 +466,7 @@ async function scanAntigravity(ledger, home, rangeEnd) {
         name: "Antigravity",
         status: !anyRootExists && !hasData ? "missing" : hasData ? "ready" : "error",
         sourcePresent: anyRootExists,
-        errorMessage: anyRootExists ? "当前 Node.js 版本不支持 node:sqlite（需 >= 22.5）" : undefined,
+        errorMessage: anyRootExists ? errMsg.noNodeSqlite : undefined,
         days: existingDays
       })
     };
@@ -935,7 +958,8 @@ export function earliestDayAcross(products, fallbackDay) {
   return earliest ?? fallbackDay;
 }
 
-export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerPath() } = {}) {
+export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerPath(), lang = "zh-CN" } = {}) {
+  const activeLang = normalizeScanLang(lang);
   const today = new Date();
   const rangeEnd = localDay(today);
   const rangeEndMs = new Date(`${rangeEnd}T00:00:00`).getTime() + 86_400_000;
@@ -944,8 +968,8 @@ export async function runScan({ home = os.homedir(), ledgerPath = resolveLedgerP
   const results = [
     scanClaude(ledger, home, rangeEnd),
     scanCodex(ledger, home, rangeEnd),
-    await scanAntigravity(ledger, home, rangeEnd),
-    await scanZcode(ledger, home, rangeEndMs),
+    await scanAntigravity(ledger, home, rangeEnd, activeLang),
+    await scanZcode(ledger, home, rangeEndMs, activeLang),
     scanDsh(ledger, home, rangeEnd),
     scanWorkbuddy(ledger, home, rangeEnd)
   ];
@@ -969,6 +993,10 @@ const isDirectRun =
   process.argv[1] && path.resolve(process.argv[1]) === path.resolve(fileURLToPath(import.meta.url));
 
 if (isDirectRun) {
-  const report = await runScan();
+  let lang = "zh-CN";
+  for (const arg of process.argv.slice(2)) {
+    if (arg.startsWith("--lang=")) lang = arg.slice("--lang=".length);
+  }
+  const report = await runScan({ lang });
   process.stdout.write(JSON.stringify(report));
 }

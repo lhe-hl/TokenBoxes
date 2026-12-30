@@ -31,34 +31,170 @@ function toIsoFromEpochSeconds(seconds) {
   return Number.isNaN(date.getTime()) ? null : date.toISOString();
 }
 
-function formatWindowInfo(windowMinutes, fallbackKind) {
+function normalizeQuotaLang(raw) {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed === "en" || trimmed.startsWith("en-")) return "en";
+  }
+  return "zh-CN";
+}
+
+function quotaText(lang = "zh-CN") {
+  if (normalizeQuotaLang(lang) === "en") {
+    return {
+      win5h: "5-Hour Window",
+      win7d: "7-Day Window",
+      winWeekly: "Weekly Window",
+      winDays: (days) => `${days}-Day Window`,
+      winHours: (hours) => `${hours}-Hour Window`,
+      winMins: (mins) => `${mins}-Min Window`,
+      winPrimary: "Short Window",
+      winSecondary: "Long Window",
+      winGeneric: "Quota Window",
+      codexGroup: "Codex Quota",
+      modelGroup: "Model Group",
+      agyBadFormat: "Unexpected response format from Antigravity CLI",
+      agyUnauth: "Antigravity CLI is not signed in or session expired. Run `agy login` first.",
+      agyFailed: "Failed to query Antigravity quota",
+      agyNoBuckets: "Current Antigravity account returned no displayable quota buckets",
+      agyTimeout: "Antigravity quota query timed out. Check your network or proxy settings.",
+      agyNetworkOrAuth: "Antigravity quota query failed. Check your network and sign-in status.",
+      agyNoData: "Antigravity CLI returned no data",
+      agyMissingShort: "agy CLI not detected",
+      agyMissingFull: "agy CLI not detected. Install and sign in to view live quotas.",
+      codexReadFailed: "Failed to read Codex quota",
+      codexStartFailed: (err) => `Failed to start Codex service: ${err}`,
+      codexTimeout: "Codex live quota query timed out",
+      codexInitFailed: "Failed to initialize Codex",
+      codexChannelClosed: "Codex communication channel closed unexpectedly",
+      codexProcessError: (err) => `Codex process error: ${err}`,
+      codexExitCode: (code) => `Codex quota query failed (exit code ${code})`,
+      codexNoQuota: "Codex service returned no quota data",
+      codexInitWriteFailed: "Failed to send initialization request to Codex",
+      codexNoSubscription: "Current Codex account returned no subscription quota",
+      codexLiveFailed: "Codex live quota query failed",
+      codexNoBinary: "Codex executable not detected",
+      codexApiKeyMode: "API Key pay-as-you-go mode has no 5-hour or weekly subscription quota windows",
+      codexSignedOutShort: "Codex is not signed in to a ChatGPT account",
+      codexSignedOutFull: "Codex is not signed in to ChatGPT. Sign in to view live quotas.",
+      codexUnreadable: "Unable to read Codex account quota",
+      codexMissing: "Codex client or local records not detected",
+      showingCached: (msg) => `${msg} (showing last cached result)`,
+      snapshotFallback: (msg) => `${msg} (fell back to local session snapshot)`
+    };
+  }
+  return {
+    win5h: "5 小时窗口",
+    win7d: "7 天周窗口",
+    winWeekly: "每周窗口",
+    winDays: (days) => `${days} 天窗口`,
+    winHours: (hours) => `${hours} 小时窗口`,
+    winMins: (mins) => `${mins} 分钟窗口`,
+    winPrimary: "短周期窗口",
+    winSecondary: "长周期窗口",
+    winGeneric: "配额窗口",
+    codexGroup: "Codex 配额",
+    modelGroup: "模型组",
+    agyBadFormat: "Antigravity CLI 返回格式异常",
+    agyUnauth: "Antigravity CLI 未登录或登录已过期，请先运行 agy login",
+    agyFailed: "Antigravity 配额查询失败",
+    agyNoBuckets: "当前 Antigravity 账号未返回可展示的分段配额",
+    agyTimeout: "Antigravity 配额查询超时，请检查网络或代理设置",
+    agyNetworkOrAuth: "Antigravity 配额查询失败，请确认网络和登录状态",
+    agyNoData: "Antigravity CLI 未返回数据",
+    agyMissingShort: "未检测到 agy CLI",
+    agyMissingFull: "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额",
+    codexReadFailed: "Codex 配额读取失败",
+    codexStartFailed: (err) => `无法启动 Codex 服务：${err}`,
+    codexTimeout: "Codex 实时配额查询超时",
+    codexInitFailed: "Codex 初始化失败",
+    codexChannelClosed: "Codex 通信通道已断开",
+    codexProcessError: (err) => `Codex 进程异常：${err}`,
+    codexExitCode: (code) => `Codex 配额查询失败（退出码 ${code}）`,
+    codexNoQuota: "Codex 服务未返回配额信息",
+    codexInitWriteFailed: "无法向 Codex 发送初始化请求",
+    codexNoSubscription: "当前 Codex 账号未返回订阅配额",
+    codexLiveFailed: "Codex 实时配额查询失败",
+    codexNoBinary: "未检测到 Codex 可执行程序",
+    codexApiKeyMode: "当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口",
+    codexSignedOutShort: "Codex 当前尚未登录 ChatGPT 账号",
+    codexSignedOutFull: "Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额",
+    codexUnreadable: "未读取到 Codex 账户配额",
+    codexMissing: "未检测到 Codex 客户端或本地记录",
+    showingCached: (msg) => `${msg}，当前展示上次缓存`,
+    snapshotFallback: (msg) => `${msg}，已回退本地会话快照`
+  };
+}
+
+function formatWindowInfo(windowMinutes, fallbackKind, lang = "zh-CN") {
+  const txt = quotaText(lang);
   const mins = Number(windowMinutes);
   if (Number.isFinite(mins) && mins > 0) {
-    if (mins === 300) return { window: "5h", label: "5 小时窗口", windowMinutes: 300 };
-    if (mins === 10080) return { window: "weekly", label: "7 天周窗口", windowMinutes: 10080 };
+    if (mins === 300) return { window: "5h", label: txt.win5h, windowMinutes: 300 };
+    if (mins === 10080) return { window: "weekly", label: txt.win7d, windowMinutes: 10080 };
     if (mins % 1440 === 0) {
       const days = mins / 1440;
-      return { window: days >= 7 ? "weekly" : "other", label: `${days} 天窗口`, windowMinutes: mins };
+      return { window: days >= 7 ? "weekly" : "other", label: txt.winDays(days), windowMinutes: mins };
     }
     if (mins % 60 === 0) {
       const hours = mins / 60;
-      return { window: hours <= 6 ? "5h" : "other", label: `${hours} 小时窗口`, windowMinutes: mins };
+      return { window: hours <= 6 ? "5h" : "other", label: txt.winHours(hours), windowMinutes: mins };
     }
-    return { window: "other", label: `${mins} 分钟窗口`, windowMinutes: mins };
+    return { window: "other", label: txt.winMins(mins), windowMinutes: mins };
   }
-  if (fallbackKind === "primary") return { window: "5h", label: "短周期窗口", windowMinutes: null };
-  if (fallbackKind === "secondary") return { window: "weekly", label: "长周期窗口", windowMinutes: null };
-  return { window: "other", label: "配额窗口", windowMinutes: null };
+  if (fallbackKind === "primary") return { window: "5h", label: txt.winPrimary, windowMinutes: null };
+  if (fallbackKind === "secondary") return { window: "weekly", label: txt.winSecondary, windowMinutes: null };
+  return { window: "other", label: txt.winGeneric, windowMinutes: null };
 }
 
-function buildCodexWindowBucket(id, rawWindow, fallbackKind) {
+function localizeBucketLabelForLang(bucket, lang = "zh-CN") {
+  const txt = quotaText(lang);
+  if (typeof bucket?.windowMinutes === "number" && Number.isFinite(bucket.windowMinutes) && bucket.windowMinutes > 0) {
+    if (bucket.windowMinutes === 300) return txt.win5h;
+    if (bucket.windowMinutes === 10080) {
+      return bucket.label === "每周窗口" || bucket.label === "Weekly Window" ? txt.winWeekly : txt.win7d;
+    }
+    return formatWindowInfo(bucket.windowMinutes, null, lang).label;
+  }
+  if (bucket?.label === "短周期窗口" || bucket?.label === "Short Window") return txt.winPrimary;
+  if (bucket?.label === "长周期窗口" || bucket?.label === "Long Window") return txt.winSecondary;
+  if (bucket?.window === "5h") return txt.win5h;
+  if (bucket?.window === "weekly") return txt.winWeekly;
+  if (!bucket?.label || bucket.label === "配额窗口" || bucket.label === "Quota Window") return txt.winGeneric;
+  return bucket.label;
+}
+
+function localizeCachedQuotaEntry(entry, lang = "zh-CN") {
+  if (!entry || typeof entry !== "object") return entry;
+  const txt = quotaText(lang);
+  const groups = Array.isArray(entry.groups)
+    ? entry.groups.map((group) => ({
+        ...group,
+        name:
+          group.name === "Codex 配额" || group.name === "Codex Quota"
+            ? txt.codexGroup
+            : group.name === "模型组" || group.name === "Model Group"
+              ? txt.modelGroup
+              : group.name,
+        buckets: Array.isArray(group.buckets)
+          ? group.buckets.map((bucket) => ({
+              ...bucket,
+              label: localizeBucketLabelForLang(bucket, lang)
+            }))
+          : []
+      }))
+    : [];
+  return { ...entry, groups };
+}
+
+function buildCodexWindowBucket(id, rawWindow, fallbackKind, lang = "zh-CN") {
   if (!rawWindow || typeof rawWindow !== "object") return null;
   const usedRaw = rawWindow.usedPercent ?? rawWindow.used_percent;
   if (usedRaw === undefined || usedRaw === null || !Number.isFinite(Number(usedRaw))) return null;
   const usedPercent = roundPercent(usedRaw);
   const remainingPercent = roundPercent(100 - usedPercent);
   const mins = rawWindow.windowDurationMins ?? rawWindow.window_minutes;
-  const info = formatWindowInfo(mins, fallbackKind);
+  const info = formatWindowInfo(mins, fallbackKind, lang);
   const resetsAt = toIsoFromEpochSeconds(rawWindow.resetsAt ?? rawWindow.resets_at);
   return {
     id,
@@ -72,17 +208,17 @@ function buildCodexWindowBucket(id, rawWindow, fallbackKind) {
   };
 }
 
-function normalizeCodexGroupName(limitId, limitName) {
+function normalizeCodexGroupName(limitId, limitName, lang = "zh-CN") {
   if (limitName && String(limitName).trim()) return String(limitName).trim();
-  if (!limitId || limitId === "codex") return "Codex 配额";
+  if (!limitId || limitId === "codex") return quotaText(lang).codexGroup;
   return String(limitId);
 }
 
-function buildCodexGroupFromLimit(key, rl) {
+function buildCodexGroupFromLimit(key, rl, lang = "zh-CN") {
   if (!rl || typeof rl !== "object") return null;
   const buckets = [];
-  const primary = buildCodexWindowBucket(`${key}-primary`, rl.primary, "primary");
-  const secondary = buildCodexWindowBucket(`${key}-secondary`, rl.secondary, "secondary");
+  const primary = buildCodexWindowBucket(`${key}-primary`, rl.primary, "primary", lang);
+  const secondary = buildCodexWindowBucket(`${key}-secondary`, rl.secondary, "secondary", lang);
   if (primary) buckets.push(primary);
   if (secondary) buckets.push(secondary);
   if (buckets.length === 0) return null;
@@ -90,7 +226,7 @@ function buildCodexGroupFromLimit(key, rl) {
   const limitName = rl.limitName ?? rl.limit_name ?? null;
   return {
     id: String(limitId || key),
-    name: normalizeCodexGroupName(limitId, limitName),
+    name: normalizeCodexGroupName(limitId, limitName, lang),
     subtitle: rl.normalModelSlug ? String(rl.normalModelSlug) : null,
     buckets
   };
@@ -123,20 +259,20 @@ function extractCodexExtra(primaryLimit, resetCredits) {
 }
 
 /** Parse the JSON-RPC result from `codex app-server` `account/rateLimits/read`. */
-export function parseCodexRateLimitsResult(result, fetchedAt = new Date().toISOString()) {
+export function parseCodexRateLimitsResult(result, fetchedAt = new Date().toISOString(), lang = "zh-CN") {
   if (!result || typeof result !== "object") return null;
 
   const groups = [];
   const byId = result.rateLimitsByLimitId;
   if (byId && typeof byId === "object" && !Array.isArray(byId)) {
     for (const [key, limit] of Object.entries(byId)) {
-      const group = buildCodexGroupFromLimit(key, limit);
+      const group = buildCodexGroupFromLimit(key, limit, lang);
       if (group) groups.push(group);
     }
   }
 
   if (groups.length === 0 && result.rateLimits) {
-    const group = buildCodexGroupFromLimit("codex", result.rateLimits);
+    const group = buildCodexGroupFromLimit("codex", result.rateLimits, lang);
     if (group) groups.push(group);
   }
 
@@ -195,10 +331,10 @@ export function parseCodexSnapshotLines(lines) {
   return latest;
 }
 
-export function buildCodexSnapshotQuota(snapshot, fetchedAt = new Date().toISOString()) {
+export function buildCodexSnapshotQuota(snapshot, fetchedAt = new Date().toISOString(), lang = "zh-CN") {
   if (!snapshot?.rateLimits) return null;
   const rl = snapshot.rateLimits;
-  const group = buildCodexGroupFromLimit(rl.limit_id || "codex", rl);
+  const group = buildCodexGroupFromLimit(rl.limit_id || "codex", rl, lang);
   if (!group) return null;
   return {
     id: "codex",
@@ -251,7 +387,8 @@ function collectJsonlFilesSortedByMtime(roots) {
 export function readCodexSnapshotQuota({
   home = os.homedir(),
   env = process.env,
-  fetchedAt = new Date().toISOString()
+  fetchedAt = new Date().toISOString(),
+  lang = "zh-CN"
 } = {}) {
   const codexRoot = env.CODEX_HOME || path.join(home, ".codex");
   const files = collectJsonlFilesSortedByMtime([
@@ -274,7 +411,7 @@ export function readCodexSnapshotQuota({
     }
   }
 
-  return best ? buildCodexSnapshotQuota(best, fetchedAt) : null;
+  return best ? buildCodexSnapshotQuota(best, fetchedAt, lang) : null;
 }
 
 function cleanAgyGroupSubtitle(description) {
@@ -284,11 +421,12 @@ function cleanAgyGroupSubtitle(description) {
   return trimmed.replace(/^Models within this group:\s*/i, "").trim() || null;
 }
 
-function normalizeAgyBucketLabel(bucket) {
-  if (bucket.window === "5h") return "5 小时窗口";
-  if (bucket.window === "weekly") return "每周窗口";
+function normalizeAgyBucketLabel(bucket, lang = "zh-CN") {
+  const txt = quotaText(lang);
+  if (bucket.window === "5h") return txt.win5h;
+  if (bucket.window === "weekly") return txt.winWeekly;
   if (typeof bucket.name === "string" && bucket.name.trim()) return bucket.name.trim();
-  return String(bucket.id || "配额窗口");
+  return String(bucket.id || txt.winGeneric);
 }
 
 function normalizeAgyWindow(windowName) {
@@ -317,12 +455,13 @@ function parseJsonFromMixedOutput(rawText) {
 }
 
 /** Parse the JSON output from `agy usage --json`. */
-export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOString()) {
+export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOString(), lang = "zh-CN") {
+  const txt = quotaText(lang);
   const parsed = parseJsonFromMixedOutput(rawText);
   if (!parsed || typeof parsed !== "object") {
     return {
       ok: false,
-      errorMessage: "Antigravity CLI 返回格式异常"
+      errorMessage: txt.agyBadFormat
     };
   }
 
@@ -331,9 +470,7 @@ export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOS
     const isAuth = /login|sign in|auth|unauthenticated|credential/i.test(detail);
     return {
       ok: false,
-      errorMessage: isAuth
-        ? "Antigravity CLI 未登录或登录已过期，请先运行 agy login"
-        : detail || "Antigravity 配额查询失败"
+      errorMessage: isAuth ? txt.agyUnauth : detail || txt.agyFailed
     };
   }
 
@@ -359,7 +496,7 @@ export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOS
 
       buckets.push({
         id: String(bucket.id || `${group.name || "group"}-${buckets.length}`),
-        label: normalizeAgyBucketLabel(bucket),
+        label: normalizeAgyBucketLabel(bucket, lang),
         window: normalizeAgyWindow(bucket.window),
         windowMinutes: bucket.window === "5h" ? 300 : bucket.window === "weekly" ? 10080 : null,
         remainingPercent,
@@ -376,7 +513,7 @@ export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOS
     if (buckets.length > 0) {
       groups.push({
         id: String(group.name || `group-${groups.length}`).toLowerCase().replace(/\s+/g, "-"),
-        name: String(group.name || "模型组"),
+        name: String(group.name || txt.modelGroup),
         subtitle: cleanAgyGroupSubtitle(group.description),
         buckets
       });
@@ -387,7 +524,7 @@ export function parseAntigravityUsageJson(rawText, fetchedAt = new Date().toISOS
     const summaryText = String(data?.description || parsed.response || "").trim();
     return {
       ok: false,
-      errorMessage: summaryText || "当前 Antigravity 账号未返回可展示的分段配额"
+      errorMessage: summaryText || txt.agyNoBuckets
     };
   }
 
@@ -692,7 +829,8 @@ function normalizeCodexAuthMode(accountResult) {
   return rawType;
 }
 
-function queryCodexAppServer(codexBin, env = process.env) {
+function queryCodexAppServer(codexBin, env = process.env, lang = "zh-CN") {
+  const txt = quotaText(lang);
   return new Promise((resolve) => {
     let settled = false;
     let buffer = "";
@@ -731,7 +869,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
         finish({
           ok: false,
           authMode,
-          errorMessage: rateLimitsOutcome?.errorMessage || "Codex 配额读取失败"
+          errorMessage: rateLimitsOutcome?.errorMessage || txt.codexReadFailed
         });
       }
     };
@@ -748,7 +886,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
       finish({
         ok: false,
         authMode: "unknown",
-        errorMessage: `无法启动 Codex 服务：${error instanceof Error ? error.message : String(error)}`
+        errorMessage: txt.codexStartFailed(error instanceof Error ? error.message : String(error))
       });
       return;
     }
@@ -759,7 +897,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
         maybeComplete();
         return;
       }
-      finish({ ok: false, authMode: "unknown", errorMessage: "Codex 实时配额查询超时" });
+      finish({ ok: false, authMode: "unknown", errorMessage: txt.codexTimeout });
     }, CODEX_TIMEOUT_MS);
 
     child.stdout.on("data", (chunk) => {
@@ -780,7 +918,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
             finish({
               ok: false,
               authMode: "unknown",
-              errorMessage: message.error.message || "Codex 初始化失败"
+              errorMessage: message.error.message || txt.codexInitFailed
             });
             return;
           }
@@ -795,12 +933,12 @@ function queryCodexAppServer(codexBin, env = process.env) {
               `${JSON.stringify({ jsonrpc: "2.0", id: 3, method: "account/read", params: {} })}\n`
             );
           } catch {
-            finish({ ok: false, authMode: "unknown", errorMessage: "Codex 通信通道已断开" });
+            finish({ ok: false, authMode: "unknown", errorMessage: txt.codexChannelClosed });
           }
         } else if (message.id === 2) {
           rateLimitsDone = true;
           rateLimitsOutcome = message.error
-            ? { ok: false, errorMessage: message.error.message || "Codex 配额读取失败" }
+            ? { ok: false, errorMessage: message.error.message || txt.codexReadFailed }
             : { ok: true, result: message.result };
           maybeComplete();
         } else if (message.id === 3) {
@@ -819,7 +957,7 @@ function queryCodexAppServer(codexBin, env = process.env) {
       finish({
         ok: false,
         authMode: "unknown",
-        errorMessage: `Codex 进程异常：${error instanceof Error ? error.message : String(error)}`
+        errorMessage: txt.codexProcessError(error instanceof Error ? error.message : String(error))
       });
     });
 
@@ -833,8 +971,8 @@ function queryCodexAppServer(codexBin, env = process.env) {
         ok: false,
         authMode: "unknown",
         errorMessage: stderrText.trim()
-          ? `Codex 配额查询失败（退出码 ${code ?? "unknown"}）`
-          : "Codex 服务未返回配额信息"
+          ? txt.codexExitCode(code ?? "unknown")
+          : txt.codexNoQuota
       });
     });
 
@@ -844,16 +982,17 @@ function queryCodexAppServer(codexBin, env = process.env) {
           jsonrpc: "2.0",
           id: 1,
           method: "initialize",
-          params: { clientInfo: { name: "tokenboxes", version: "0.6.2" } }
+          params: { clientInfo: { name: "tokenboxes", version: "0.7.0" } }
         })}\n`
       );
     } catch {
-      finish({ ok: false, authMode: "unknown", errorMessage: "无法向 Codex 发送初始化请求" });
+      finish({ ok: false, authMode: "unknown", errorMessage: txt.codexInitWriteFailed });
     }
   });
 }
 
-function queryAgyCli(agyBin, env = process.env) {
+function queryAgyCli(agyBin, env = process.env, lang = "zh-CN") {
+  const txt = quotaText(lang);
   return new Promise((resolve) => {
     const isCmd = process.platform === "win32" && agyBin.toLowerCase().endsWith(".cmd");
     execFile(
@@ -879,25 +1018,27 @@ function queryAgyCli(agyBin, env = process.env) {
           resolve({
             ok: false,
             errorMessage: isTimeout
-              ? "Antigravity 配额查询超时，请检查网络或代理设置"
+              ? txt.agyTimeout
               : isAuth
-                ? "Antigravity CLI 未登录或会话已过期，请先运行 agy login"
-                : "Antigravity 配额查询失败，请确认网络和登录状态"
+                ? txt.agyUnauth
+                : txt.agyNetworkOrAuth
           });
           return;
         }
-        resolve({ ok: false, errorMessage: "Antigravity CLI 未返回数据" });
+        resolve({ ok: false, errorMessage: txt.agyNoData });
       }
     );
   });
 }
 
-function fallbackWithCache(cachedEntry, errorMessage) {
+function fallbackWithCache(cachedEntry, errorMessage, lang = "zh-CN") {
   if (cachedEntry && cachedEntry.status === "ready") {
+    const localized = localizeCachedQuotaEntry(cachedEntry, lang);
+    const txt = quotaText(lang);
     return {
-      ...cachedEntry,
+      ...localized,
       cached: true,
-      errorMessage: errorMessage ? `${errorMessage}，当前展示上次缓存` : null
+      errorMessage: errorMessage ? txt.showingCached(errorMessage) : null
     };
   }
   return null;
@@ -910,13 +1051,16 @@ export async function fetchCodexQuota({
   cachePath = resolveQuotaCachePath(env, process.platform, home),
   ttlMs = DEFAULT_QUOTA_CACHE_TTL_MS,
   nowMs = Date.now(),
-  queryLive = null
+  queryLive = null,
+  lang = "zh-CN"
 } = {}) {
+  const activeLang = normalizeQuotaLang(lang);
+  const txt = quotaText(activeLang);
   const cache = loadQuotaCache(cachePath);
   const cachedEntry = cache.sources.codex ?? null;
 
   if (!force && isCacheFresh(cachedEntry, ttlMs, nowMs)) {
-    return { ...cachedEntry, cached: true };
+    return { ...localizeCachedQuotaEntry(cachedEntry, activeLang), cached: true };
   }
 
   const fetchedAt = new Date(nowMs).toISOString();
@@ -926,15 +1070,15 @@ export async function fetchCodexQuota({
   const handleLiveOutcome = async (liveOutcome) => {
     authMode = liveOutcome?.authMode || "unknown";
     if (liveOutcome?.ok) {
-      const parsed = parseCodexRateLimitsResult(liveOutcome.result, fetchedAt);
+      const parsed = parseCodexRateLimitsResult(liveOutcome.result, fetchedAt, activeLang);
       if (parsed) {
         await persistSourceToCache(cachePath, "codex", parsed);
         return parsed;
       }
-      liveError = "当前 Codex 账号未返回订阅配额";
+      liveError = txt.codexNoSubscription;
       return null;
     }
-    liveError = liveOutcome?.errorMessage || "Codex 实时配额查询失败";
+    liveError = liveOutcome?.errorMessage || txt.codexLiveFailed;
     return null;
   };
 
@@ -944,10 +1088,10 @@ export async function fetchCodexQuota({
   } else {
     const codexBin = await findCodexBinary({ env, home });
     if (codexBin) {
-      const ready = await handleLiveOutcome(await queryCodexAppServer(codexBin, env));
+      const ready = await handleLiveOutcome(await queryCodexAppServer(codexBin, env, activeLang));
       if (ready) return ready;
     } else {
-      liveError = "未检测到 Codex 可执行程序";
+      liveError = txt.codexNoBinary;
     }
   }
 
@@ -963,34 +1107,34 @@ export async function fetchCodexQuota({
       snapshotAt: null,
       groups: [],
       extra: null,
-      errorMessage: "当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口",
+      errorMessage: txt.codexApiKeyMode,
       cached: false
     };
   }
 
   if (authMode === "signedOut") {
-    liveError = "Codex 当前尚未登录 ChatGPT 账号";
+    liveError = txt.codexSignedOutShort;
   }
 
-  const snapshot = readCodexSnapshotQuota({ home, env, fetchedAt });
+  const snapshot = readCodexSnapshotQuota({ home, env, fetchedAt, lang: activeLang });
   if (cachedEntry && cachedEntry.status === "ready" && cachedEntry.origin === "live") {
     const cachedMs = Date.parse(cachedEntry.fetchedAt || "");
     const snapMs = snapshot?.snapshotAt ? Date.parse(snapshot.snapshotAt) : -1;
     if (Number.isFinite(cachedMs) && cachedMs >= snapMs) {
-      return fallbackWithCache(cachedEntry, liveError);
+      return fallbackWithCache(cachedEntry, liveError, activeLang);
     }
   }
 
   if (snapshot) {
     const withNote = {
       ...snapshot,
-      errorMessage: liveError ? `${liveError}，已回退本地会话快照` : null
+      errorMessage: liveError ? txt.snapshotFallback(liveError) : null
     };
     await persistSourceToCache(cachePath, "codex", withNote);
     return withNote;
   }
 
-  const cachedFallback = fallbackWithCache(cachedEntry, liveError);
+  const cachedFallback = fallbackWithCache(cachedEntry, liveError, activeLang);
   if (cachedFallback) return cachedFallback;
 
   if (authMode === "signedOut") {
@@ -1004,7 +1148,7 @@ export async function fetchCodexQuota({
       snapshotAt: null,
       groups: [],
       extra: null,
-      errorMessage: "Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额",
+      errorMessage: txt.codexSignedOutFull,
       cached: false
     };
   }
@@ -1021,9 +1165,7 @@ export async function fetchCodexQuota({
     snapshotAt: null,
     groups: [],
     extra: null,
-    errorMessage: hasCodexDir
-      ? liveError || "未读取到 Codex 账户配额"
-      : "未检测到 Codex 客户端或本地记录",
+    errorMessage: hasCodexDir ? liveError || txt.codexUnreadable : txt.codexMissing,
     cached: false
   };
 }
@@ -1035,13 +1177,16 @@ export async function fetchAntigravityQuota({
   cachePath = resolveQuotaCachePath(env, process.platform, home),
   ttlMs = DEFAULT_QUOTA_CACHE_TTL_MS,
   nowMs = Date.now(),
-  queryLive = null
+  queryLive = null,
+  lang = "zh-CN"
 } = {}) {
+  const activeLang = normalizeQuotaLang(lang);
+  const txt = quotaText(activeLang);
   const cache = loadQuotaCache(cachePath);
   const cachedEntry = cache.sources.antigravity ?? null;
 
   if (!force && isCacheFresh(cachedEntry, ttlMs, nowMs)) {
-    return { ...cachedEntry, cached: true };
+    return { ...localizeCachedQuotaEntry(cachedEntry, activeLang), cached: true };
   }
 
   const fetchedAt = new Date(nowMs).toISOString();
@@ -1052,7 +1197,7 @@ export async function fetchAntigravityQuota({
   } else {
     const agyBin = findAgyBinary({ env, home });
     if (!agyBin) {
-      const cachedFallback = fallbackWithCache(cachedEntry, "未检测到 agy CLI");
+      const cachedFallback = fallbackWithCache(cachedEntry, txt.agyMissingShort, activeLang);
       if (cachedFallback) return cachedFallback;
       return {
         id: "antigravity",
@@ -1064,20 +1209,20 @@ export async function fetchAntigravityQuota({
         snapshotAt: null,
         groups: [],
         extra: null,
-        errorMessage: "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额",
+        errorMessage: txt.agyMissingFull,
         cached: false
       };
     }
-    outcome = await queryAgyCli(agyBin, env);
+    outcome = await queryAgyCli(agyBin, env, activeLang);
   }
 
   if (outcome?.ok) {
-    const parsed = parseAntigravityUsageJson(outcome.stdout, fetchedAt);
+    const parsed = parseAntigravityUsageJson(outcome.stdout, fetchedAt, activeLang);
     if (parsed.ok) {
       await persistSourceToCache(cachePath, "antigravity", parsed.quota);
       return parsed.quota;
     }
-    const cachedFallback = fallbackWithCache(cachedEntry, parsed.errorMessage);
+    const cachedFallback = fallbackWithCache(cachedEntry, parsed.errorMessage, activeLang);
     if (cachedFallback) return cachedFallback;
     return {
       id: "antigravity",
@@ -1094,8 +1239,8 @@ export async function fetchAntigravityQuota({
     };
   }
 
-  const errorMessage = outcome?.errorMessage || "Antigravity 配额查询失败";
-  const cachedFallback = fallbackWithCache(cachedEntry, errorMessage);
+  const errorMessage = outcome?.errorMessage || txt.agyFailed;
+  const cachedFallback = fallbackWithCache(cachedEntry, errorMessage, activeLang);
   if (cachedFallback) return cachedFallback;
 
   return {
@@ -1116,21 +1261,30 @@ export async function fetchAntigravityQuota({
 export function readCachedQuotas({
   home = os.homedir(),
   env = process.env,
-  cachePath = resolveQuotaCachePath(env, process.platform, home)
+  cachePath = resolveQuotaCachePath(env, process.platform, home),
+  lang = "zh-CN"
 } = {}) {
+  const activeLang = normalizeQuotaLang(lang);
   const cache = loadQuotaCache(cachePath);
   const sources = {};
   for (const id of ["codex", "antigravity"]) {
     if (cache.sources[id]) {
-      sources[id] = { ...cache.sources[id], cached: true };
+      sources[id] = { ...localizeCachedQuotaEntry(cache.sources[id], activeLang), cached: true };
     }
   }
   return { updatedAt: cache.updatedAt, sources };
 }
 
-export async function fetchQuota({ source = "all", force = false, cacheOnly = false, ...rest } = {}) {
+export async function fetchQuota({
+  source = "all",
+  force = false,
+  cacheOnly = false,
+  lang = "zh-CN",
+  ...rest
+} = {}) {
+  const activeLang = normalizeQuotaLang(lang);
   if (cacheOnly) {
-    const cached = readCachedQuotas(rest);
+    const cached = readCachedQuotas({ ...rest, lang: activeLang });
     if (source === "codex" || source === "antigravity") {
       return cached.sources[source] ?? null;
     }
@@ -1138,14 +1292,14 @@ export async function fetchQuota({ source = "all", force = false, cacheOnly = fa
   }
 
   if (source === "codex") {
-    return fetchCodexQuota({ force, ...rest });
+    return fetchCodexQuota({ force, lang: activeLang, ...rest });
   }
   if (source === "antigravity") {
-    return fetchAntigravityQuota({ force, ...rest });
+    return fetchAntigravityQuota({ force, lang: activeLang, ...rest });
   }
   const [codex, antigravity] = await Promise.all([
-    fetchCodexQuota({ force, ...rest }),
-    fetchAntigravityQuota({ force, ...rest })
+    fetchCodexQuota({ force, lang: activeLang, ...rest }),
+    fetchAntigravityQuota({ force, lang: activeLang, ...rest })
   ]);
   return {
     updatedAt: new Date().toISOString(),
@@ -1161,11 +1315,13 @@ if (isDirectRun) {
   let source = "all";
   let force = false;
   let cacheOnly = false;
+  let lang = "zh-CN";
   for (const arg of args) {
     if (arg === "--force") force = true;
     else if (arg === "--cache-only") cacheOnly = true;
     else if (arg.startsWith("--source=")) source = arg.slice("--source=".length);
+    else if (arg.startsWith("--lang=")) lang = arg.slice("--lang=".length);
   }
-  const result = await fetchQuota({ source, force, cacheOnly });
+  const result = await fetchQuota({ source, force, cacheOnly, lang });
   process.stdout.write(JSON.stringify(result));
 }

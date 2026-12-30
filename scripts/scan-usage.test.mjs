@@ -15,6 +15,7 @@ import {
   parseCodexLines,
   parseDshLines,
   parseWorkbuddyLines,
+  runScan,
   splitInclusiveInput
 } from "./scan-usage.mjs";
 import {
@@ -668,5 +669,27 @@ test("model pricing includes gemini-helium (aliasing gemini-4-helium), claude-op
   for (const other of ["gemini-4-hydrogen", "gemini-4-neon", "gemini-4-carbon"]) {
     assert.equal(canonicalModelId(other, pricing), other);
     assert.equal(canonicalModelId(other), other);
+  }
+});
+
+test("runScan localizes Zcode read error according to lang option while keeping zh-CN default", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-scan-lang-"));
+  const zcodeDbDir = path.join(tempDir, ".zcode", "cli", "db");
+  fs.mkdirSync(zcodeDbDir, { recursive: true });
+  fs.writeFileSync(path.join(zcodeDbDir, "db.sqlite"), "not-a-valid-sqlite-database");
+  const ledgerPath = path.join(tempDir, "usage-ledger.json");
+
+  try {
+    const zhReport = await runScan({ home: tempDir, ledgerPath });
+    const zhZcode = zhReport.products.find((item) => item.id === "zcode");
+    assert.equal(zhZcode?.status, "error");
+    assert.equal(zhZcode?.errorMessage, "Zcode 本地数据库读取失败");
+
+    const enReport = await runScan({ home: tempDir, ledgerPath, lang: "en" });
+    const enZcode = enReport.products.find((item) => item.id === "zcode");
+    assert.equal(enZcode?.status, "error");
+    assert.equal(enZcode?.errorMessage, "Failed to read local Zcode database");
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });

@@ -10,8 +10,12 @@ export default defineConfig({
     {
       name: "usage-api",
       configureServer(server) {
-        server.middlewares.use("/api/week", (_request, response) => {
-          const child = spawn(process.execPath, ["scripts/scan-usage.mjs"], { cwd: projectRoot });
+        server.middlewares.use("/api/week", (request, response) => {
+          const parsedUrl = new URL(request.url || "/", "http://127.0.0.1");
+          const lang = parsedUrl.searchParams.get("lang");
+          const args = ["scripts/scan-usage.mjs"];
+          if (lang) args.push(`--lang=${lang}`);
+          const child = spawn(process.execPath, args, { cwd: projectRoot });
           const chunks: Buffer[] = [];
           child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));
           child.on("close", (code) => {
@@ -27,9 +31,11 @@ export default defineConfig({
         server.middlewares.use("/api/quota", (request, response) => {
           const parsedUrl = new URL(request.url || "/", "http://127.0.0.1");
           const source = parsedUrl.searchParams.get("source") || "all";
+          const lang = parsedUrl.searchParams.get("lang");
           const args = ["scripts/scan-quota.mjs", `--source=${source}`];
           if (parsedUrl.searchParams.get("force") === "1") args.push("--force");
           if (parsedUrl.searchParams.get("cacheOnly") === "1") args.push("--cache-only");
+          if (lang) args.push(`--lang=${lang}`);
           const child = spawn(process.execPath, args, { cwd: projectRoot });
           const chunks: Buffer[] = [];
           child.stdout.on("data", (chunk: Buffer) => chunks.push(chunk));

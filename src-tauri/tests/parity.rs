@@ -5,7 +5,8 @@ use std::process::Command;
 use chrono::{Local, TimeZone};
 use rusqlite::Connection;
 use serde_json::Value;
-use tokenboxes_lib::core::usage::{run_scan_with, ScanOptions};
+use tokenboxes_lib::core::i18n::Locale;
+use tokenboxes_lib::core::usage::{run_scan_with, run_scan_with_locale, ScanOptions};
 
 fn repo_root() -> PathBuf {
     PathBuf::from(env!("CARGO_MANIFEST_DIR"))
@@ -461,10 +462,11 @@ fn build_all_six_sources_fixture(home: &Path) {
     fs::write(wb_dir2.join("chat2.jsonl"), wb_lines2.join("\n")).expect("write wb2");
 }
 
-fn run_node_scan(home: &Path, data_dir: &Path) -> Value {
+fn run_node_scan_with_args(home: &Path, data_dir: &Path, args: &[&str]) -> Value {
     let script = repo_root().join("scripts").join("scan-usage.mjs");
     let output = Command::new("node")
         .arg(&script)
+        .args(args)
         .env("HOME", home)
         .env("USERPROFILE", home)
         .env("TOKENBOXES_DATA_DIR", data_dir)
@@ -481,6 +483,10 @@ fn run_node_scan(home: &Path, data_dir: &Path) -> Value {
         String::from_utf8_lossy(&output.stderr)
     );
     serde_json::from_slice(&output.stdout).expect("parse node report json")
+}
+
+fn run_node_scan(home: &Path, data_dir: &Path) -> Value {
+    run_node_scan_with_args(home, data_dir, &[])
 }
 
 /// Normalize order of `ModelUsage` entries inside each day array (JS uses insertion order; Rust
@@ -644,5 +650,32 @@ fn corrupt_zcode_db_produces_identical_error_report_in_rust_and_node() {
     assert_eq!(
         rust_report["products"][3]["errorMessage"],
         "Zcode 本地数据库读取失败"
+    );
+}
+
+#[test]
+fn corrupt_zcode_db_matches_node_in_english() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("home");
+    let node_data = tmp.path().join("data-node");
+    let rust_data = tmp.path().join("data-rust");
+    let zcode_dir = home.join(".zcode").join("cli").join("db");
+    fs::create_dir_all(&zcode_dir).expect("zcode dir");
+    fs::write(zcode_dir.join("db.sqlite"), b"not a valid sqlite database").expect("corrupt db");
+
+    let node_report = normalize_report(run_node_scan_with_args(&home, &node_data, &["--lang=en"]));
+    let rust_report = normalize_report(
+        serde_json::to_value(run_scan_with_locale(
+            &ScanOptions::for_home(home, rust_data.join("usage-ledger.json")),
+            Locale::En,
+        ))
+        .expect("serialize rust report"),
+    );
+
+    assert_eq!(rust_report, node_report);
+    assert_eq!(rust_report["products"][3]["status"], "error");
+    assert_eq!(
+        rust_report["products"][3]["errorMessage"],
+        "Failed to read local Zcode database"
     );
 }

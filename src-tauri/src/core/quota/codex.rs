@@ -6,9 +6,19 @@ use std::time::Duration;
 use serde_json::{json, Value};
 use tokio::io::{AsyncBufReadExt, AsyncReadExt, AsyncWriteExt, BufReader};
 
+use crate::core::i18n::{
+    append_snapshot_suffix, codex_api_key_mode, codex_binary_not_found, codex_channel_closed,
+    codex_days_label, codex_default_group_name, codex_exit_failed, codex_fallback_window_label,
+    codex_five_hour_label, codex_hours_label, codex_init_failed, codex_init_send_failed,
+    codex_live_query_failed, codex_minutes_label_f64, codex_minutes_label_int,
+    codex_missing_client_and_logs, codex_no_quota_returned, codex_no_subscription_quota,
+    codex_process_error, codex_quota_unreadable, codex_read_failed, codex_signed_out_hint,
+    codex_signed_out_short, codex_spawn_failed, codex_timeout, codex_weekly_label,
+    localize_source_quota, Locale,
+};
 use crate::core::ledger::stat_signature;
 use crate::core::quota::cache::{
-    fallback_with_cache, is_cache_fresh, load_quota_cache, persist_source_to_cache,
+    fallback_with_cache_locale, is_cache_fresh, load_quota_cache, persist_source_to_cache,
 };
 use crate::core::quota::discover::{
     build_cli_command, find_codex_binary, terminate_process_tree, QuotaEnv,
@@ -68,15 +78,24 @@ fn value_is_truthy(val: Option<&Value>) -> bool {
 fn format_window_info(
     window_minutes: Option<f64>,
     fallback_kind: &str,
+    locale: Locale,
 ) -> (QuotaWindow, String, Option<u64>) {
     if let Some(mins) = window_minutes.filter(|m| m.is_finite() && *m > 0.0) {
         if mins.fract() == 0.0 && mins <= (u64::MAX as f64) {
             let m = mins as u64;
             if m == 300 {
-                return (QuotaWindow::FiveHour, "5 小时窗口".to_string(), Some(300));
+                return (
+                    QuotaWindow::FiveHour,
+                    codex_five_hour_label(locale).to_string(),
+                    Some(300),
+                );
             }
             if m == 10_080 {
-                return (QuotaWindow::Weekly, "7 天周窗口".to_string(), Some(10_080));
+                return (
+                    QuotaWindow::Weekly,
+                    codex_weekly_label(locale).to_string(),
+                    Some(10_080),
+                );
             }
             if m.is_multiple_of(1440) {
                 let days = m / 1440;
@@ -85,7 +104,7 @@ fn format_window_info(
                 } else {
                     QuotaWindow::Other
                 };
-                return (window, format!("{days} 天窗口"), Some(m));
+                return (window, codex_days_label(days, locale), Some(m));
             }
             if m.is_multiple_of(60) {
                 let hours = m / 60;
@@ -94,28 +113,38 @@ fn format_window_info(
                 } else {
                     QuotaWindow::Other
                 };
-                return (window, format!("{hours} 小时窗口"), Some(m));
+                return (window, codex_hours_label(hours, locale), Some(m));
             }
-            return (QuotaWindow::Other, format!("{m} 分钟窗口"), Some(m));
+            return (
+                QuotaWindow::Other,
+                codex_minutes_label_int(m, locale),
+                Some(m),
+            );
         }
         return (
             QuotaWindow::Other,
-            format!("{mins} 分钟窗口"),
+            codex_minutes_label_f64(mins, locale),
             Some(mins.trunc() as u64),
         );
     }
 
-    match fallback_kind {
-        "primary" => (QuotaWindow::FiveHour, "短周期窗口".to_string(), None),
-        "secondary" => (QuotaWindow::Weekly, "长周期窗口".to_string(), None),
-        _ => (QuotaWindow::Other, "配额窗口".to_string(), None),
-    }
+    let window = match fallback_kind {
+        "primary" => QuotaWindow::FiveHour,
+        "secondary" => QuotaWindow::Weekly,
+        _ => QuotaWindow::Other,
+    };
+    (
+        window,
+        codex_fallback_window_label(fallback_kind, locale).to_string(),
+        None,
+    )
 }
 
 fn build_codex_window_bucket(
     id: String,
     raw_window: Option<&Value>,
     fallback_kind: &str,
+    locale: Locale,
 ) -> Option<QuotaBucket> {
     let obj = raw_window?.as_object()?;
     let used_val = obj
@@ -131,7 +160,7 @@ fn build_codex_window_bucket(
             .filter(|v| !v.is_null())
             .or_else(|| obj.get("window_minutes").filter(|v| !v.is_null())),
     );
-    let (window, label, window_minutes) = format_window_info(mins, fallback_kind);
+    let (window, label, window_minutes) = format_window_info(mins, fallback_kind, locale);
     let resets_at = json_f64(
         obj.get("resetsAt")
             .filter(|v| !v.is_null())
@@ -151,28 +180,36 @@ fn build_codex_window_bucket(
     })
 }
 
-fn normalize_codex_group_name(limit_id: Option<&str>, limit_name: Option<&str>) -> String {
+fn normalize_codex_group_name(
+    limit_id: Option<&str>,
+    limit_name: Option<&str>,
+    locale: Locale,
+) -> String {
     if let Some(name) = limit_name.map(str::trim).filter(|s| !s.is_empty()) {
         return name.to_string();
     }
     match limit_id {
-        None | Some("") | Some("codex") => "Codex 配额".to_string(),
+        None | Some("") | Some("codex") => codex_default_group_name(locale).to_string(),
         Some(other) => other.to_string(),
     }
 }
 
-fn build_codex_group_from_limit(key: &str, rl: &Value) -> Option<QuotaGroup> {
+fn build_codex_group_from_limit(key: &str, rl: &Value, locale: Locale) -> Option<QuotaGroup> {
     let obj = rl.as_object()?;
     let mut buckets = Vec::new();
-    if let Some(primary) =
-        build_codex_window_bucket(format!("{key}-primary"), obj.get("primary"), "primary")
-    {
+    if let Some(primary) = build_codex_window_bucket(
+        format!("{key}-primary"),
+        obj.get("primary"),
+        "primary",
+        locale,
+    ) {
         buckets.push(primary);
     }
     if let Some(secondary) = build_codex_window_bucket(
         format!("{key}-secondary"),
         obj.get("secondary"),
         "secondary",
+        locale,
     ) {
         buckets.push(secondary);
     }
@@ -195,7 +232,7 @@ fn build_codex_group_from_limit(key: &str, rl: &Value) -> Option<QuotaGroup> {
 
     Some(QuotaGroup {
         id: limit_id.clone(),
-        name: normalize_codex_group_name(Some(&limit_id), limit_name.as_deref()),
+        name: normalize_codex_group_name(Some(&limit_id), limit_name.as_deref(), locale),
         subtitle,
         buckets,
     })
@@ -257,15 +294,19 @@ fn extract_codex_extra(
     })
 }
 
-/// Parse the JSON-RPC result from `codex app-server` `account/rateLimits/read`.
-pub fn parse_codex_rate_limits_result(result: &Value, fetched_at: &str) -> Option<SourceQuota> {
+/// Parse the JSON-RPC result from `codex app-server` `account/rateLimits/read` in the given `Locale`.
+pub fn parse_codex_rate_limits_result_with_locale(
+    result: &Value,
+    fetched_at: &str,
+    locale: Locale,
+) -> Option<SourceQuota> {
     let obj = result.as_object()?;
     let mut groups = Vec::new();
 
     let by_id = obj.get("rateLimitsByLimitId").and_then(Value::as_object);
     if let Some(map) = by_id {
         for (key, limit) in map {
-            if let Some(group) = build_codex_group_from_limit(key, limit) {
+            if let Some(group) = build_codex_group_from_limit(key, limit, locale) {
                 groups.push(group);
             }
         }
@@ -273,7 +314,7 @@ pub fn parse_codex_rate_limits_result(result: &Value, fetched_at: &str) -> Optio
 
     if groups.is_empty() {
         if let Some(rl) = obj.get("rateLimits").filter(|v| !v.is_null()) {
-            if let Some(group) = build_codex_group_from_limit("codex", rl) {
+            if let Some(group) = build_codex_group_from_limit("codex", rl, locale) {
                 groups.push(group);
             }
         }
@@ -305,6 +346,11 @@ pub fn parse_codex_rate_limits_result(result: &Value, fetched_at: &str) -> Optio
         error_message: None,
         cached: false,
     })
+}
+
+/// Parse the JSON-RPC result from `codex app-server` `account/rateLimits/read` (defaults to Chinese).
+pub fn parse_codex_rate_limits_result(result: &Value, fetched_at: &str) -> Option<SourceQuota> {
+    parse_codex_rate_limits_result_with_locale(result, fetched_at, Locale::Zh)
 }
 
 /// Extract the latest non-empty `rate_limits` snapshot from a Codex session JSONL file's lines.
@@ -353,14 +399,15 @@ pub fn parse_codex_snapshot_lines(lines: &[&str]) -> Option<CodexSnapshot> {
     None
 }
 
-pub fn build_codex_snapshot_quota(
+pub fn build_codex_snapshot_quota_with_locale(
     snapshot: &CodexSnapshot,
     fetched_at: &str,
+    locale: Locale,
 ) -> Option<SourceQuota> {
     let rl_obj = snapshot.rate_limits.as_object()?;
     let limit_id =
         value_as_non_empty_string(rl_obj.get("limit_id")).unwrap_or_else(|| "codex".to_string());
-    let group = build_codex_group_from_limit(&limit_id, &snapshot.rate_limits)?;
+    let group = build_codex_group_from_limit(&limit_id, &snapshot.rate_limits, locale)?;
     let plan_type = value_as_non_empty_string(rl_obj.get("plan_type"));
 
     Some(SourceQuota {
@@ -376,6 +423,13 @@ pub fn build_codex_snapshot_quota(
         error_message: None,
         cached: false,
     })
+}
+
+pub fn build_codex_snapshot_quota(
+    snapshot: &CodexSnapshot,
+    fetched_at: &str,
+) -> Option<SourceQuota> {
+    build_codex_snapshot_quota_with_locale(snapshot, fetched_at, Locale::Zh)
 }
 
 fn collect_jsonl_files_sorted_by_mtime(roots: &[PathBuf]) -> Vec<(PathBuf, i64)> {
@@ -418,7 +472,11 @@ fn collect_jsonl_files_sorted_by_mtime(roots: &[PathBuf]) -> Vec<(PathBuf, i64)>
     files
 }
 
-pub fn read_codex_snapshot_quota(env: &QuotaEnv, fetched_at: &str) -> Option<SourceQuota> {
+pub fn read_codex_snapshot_quota_with_locale(
+    env: &QuotaEnv,
+    fetched_at: &str,
+    locale: Locale,
+) -> Option<SourceQuota> {
     let codex_root = env
         .get_non_empty("CODEX_HOME")
         .map(PathBuf::from)
@@ -450,7 +508,11 @@ pub fn read_codex_snapshot_quota(env: &QuotaEnv, fetched_at: &str) -> Option<Sou
     }
 
     best.as_ref()
-        .and_then(|snap| build_codex_snapshot_quota(snap, fetched_at))
+        .and_then(|snap| build_codex_snapshot_quota_with_locale(snap, fetched_at, locale))
+}
+
+pub fn read_codex_snapshot_quota(env: &QuotaEnv, fetched_at: &str) -> Option<SourceQuota> {
+    read_codex_snapshot_quota_with_locale(env, fetched_at, Locale::Zh)
 }
 
 pub fn normalize_codex_auth_mode(account_result: Option<&Value>) -> String {
@@ -510,10 +572,11 @@ async fn read_bounded_line<R: tokio::io::AsyncBufRead + Unpin>(
     }
 }
 
-pub async fn query_codex_app_server(
+pub async fn query_codex_app_server_with_locale(
     codex_bin: &Path,
     env: &QuotaEnv,
     timeout_ms: u64,
+    locale: Locale,
 ) -> CodexLiveOutcome {
     let mut cmd = build_cli_command(codex_bin, &["app-server"], env);
     let mut child = match cmd.spawn() {
@@ -523,7 +586,7 @@ pub async fn query_codex_app_server(
                 ok: false,
                 result: None,
                 auth_mode: "unknown".to_string(),
-                error_message: Some(format!("无法启动 Codex 服务：{err}")),
+                error_message: Some(codex_spawn_failed(locale, &err)),
             };
         }
     };
@@ -534,7 +597,7 @@ pub async fn query_codex_app_server(
             ok: false,
             result: None,
             auth_mode: "unknown".to_string(),
-            error_message: Some("无法向 Codex 发送初始化请求".to_string()),
+            error_message: Some(codex_init_send_failed(locale).to_string()),
         };
     };
     let Some(stdout) = child.stdout.take() else {
@@ -543,7 +606,7 @@ pub async fn query_codex_app_server(
             ok: false,
             result: None,
             auth_mode: "unknown".to_string(),
-            error_message: Some("Codex 服务未返回配额信息".to_string()),
+            error_message: Some(codex_no_quota_returned(locale).to_string()),
         };
     };
     let stderr = child.stderr.take();
@@ -587,7 +650,7 @@ pub async fn query_codex_app_server(
             ok: false,
             result: None,
             auth_mode: "unknown".to_string(),
-            error_message: Some("无法向 Codex 发送初始化请求".to_string()),
+            error_message: Some(codex_init_send_failed(locale).to_string()),
         };
     }
 
@@ -625,7 +688,7 @@ pub async fn query_codex_app_server(
                                     .and_then(|e| e.get("message"))
                                     .and_then(Value::as_str)
                                     .filter(|s| !s.is_empty())
-                                    .unwrap_or("Codex 初始化失败");
+                                    .unwrap_or_else(|| codex_init_failed(locale));
                                 early_error = Some(msg.to_string());
                                 break;
                             }
@@ -638,7 +701,7 @@ pub async fn query_codex_app_server(
                             if stdin.write_all(followup.as_bytes()).await.is_err()
                                 || stdin.flush().await.is_err()
                             {
-                                early_error = Some("Codex 通信通道已断开".to_string());
+                                early_error = Some(codex_channel_closed(locale).to_string());
                                 break;
                             }
                         }
@@ -651,7 +714,7 @@ pub async fn query_codex_app_server(
                                     .and_then(|e| e.get("message"))
                                     .and_then(Value::as_str)
                                     .filter(|s| !s.is_empty())
-                                    .unwrap_or("Codex 配额读取失败");
+                                    .unwrap_or_else(|| codex_read_failed(locale));
                                 rate_limits_err = Some(msg.to_string());
                             } else {
                                 rate_limits_ok = true;
@@ -676,7 +739,7 @@ pub async fn query_codex_app_server(
                     }
                 }
                 Err(err) => {
-                    early_error = Some(format!("Codex 进程异常：{err}"));
+                    early_error = Some(codex_process_error(locale, &err));
                     break;
                 }
             }
@@ -713,7 +776,7 @@ pub async fn query_codex_app_server(
             result: None,
             auth_mode,
             error_message: Some(
-                rate_limits_err.unwrap_or_else(|| "Codex 配额读取失败".to_string()),
+                rate_limits_err.unwrap_or_else(|| codex_read_failed(locale).to_string()),
             ),
         };
     }
@@ -732,7 +795,7 @@ pub async fn query_codex_app_server(
             ok: false,
             result: None,
             auth_mode: "unknown".to_string(),
-            error_message: Some("Codex 实时配额查询超时".to_string()),
+            error_message: Some(codex_timeout(locale).to_string()),
         };
     }
 
@@ -741,9 +804,9 @@ pub async fn query_codex_app_server(
             .and_then(|s| s.code())
             .map(|c| c.to_string())
             .unwrap_or_else(|| "unknown".to_string());
-        format!("Codex 配额查询失败（退出码 {code_str}）")
+        codex_exit_failed(locale, &code_str)
     } else {
-        "Codex 服务未返回配额信息".to_string()
+        codex_no_quota_returned(locale).to_string()
     };
 
     CodexLiveOutcome {
@@ -754,6 +817,14 @@ pub async fn query_codex_app_server(
     }
 }
 
+pub async fn query_codex_app_server(
+    codex_bin: &Path,
+    env: &QuotaEnv,
+    timeout_ms: u64,
+) -> CodexLiveOutcome {
+    query_codex_app_server_with_locale(codex_bin, env, timeout_ms, Locale::Zh).await
+}
+
 pub struct CodexFetchParams<'a> {
     pub force: bool,
     pub env: &'a QuotaEnv,
@@ -761,6 +832,7 @@ pub struct CodexFetchParams<'a> {
     pub ttl_ms: i64,
     pub now_ms: i64,
     pub timeout_ms: u64,
+    pub locale: Locale,
 }
 
 pub async fn fetch_codex_quota_with_live<F, Fut>(
@@ -776,6 +848,7 @@ where
 
     if !params.force && is_cache_fresh(cached_entry, params.ttl_ms, params.now_ms) {
         if let Some(mut hit) = cached_entry.cloned() {
+            localize_source_quota(&mut hit, params.locale);
             hit.cached = true;
             return hit;
         }
@@ -789,9 +862,17 @@ where
     let live_outcome = if let Some(custom_fn) = query_live {
         Some(custom_fn().await)
     } else if let Some(codex_bin) = find_codex_binary(params.env).await {
-        Some(query_codex_app_server(&codex_bin, params.env, params.timeout_ms).await)
+        Some(
+            query_codex_app_server_with_locale(
+                &codex_bin,
+                params.env,
+                params.timeout_ms,
+                params.locale,
+            )
+            .await,
+        )
     } else {
-        live_error = Some("未检测到 Codex 可执行程序".to_string());
+        live_error = Some(codex_binary_not_found(params.locale).to_string());
         None
     };
 
@@ -800,21 +881,19 @@ where
             auth_mode = outcome.auth_mode;
         }
         if outcome.ok {
-            if let Some(parsed) = outcome
-                .result
-                .as_ref()
-                .and_then(|res| parse_codex_rate_limits_result(res, &fetched_at))
-            {
+            if let Some(parsed) = outcome.result.as_ref().and_then(|res| {
+                parse_codex_rate_limits_result_with_locale(res, &fetched_at, params.locale)
+            }) {
                 persist_source_to_cache(params.cache_path, "codex", &parsed).await;
                 return parsed;
             }
-            live_error = Some("当前 Codex 账号未返回订阅配额".to_string());
+            live_error = Some(codex_no_subscription_quota(params.locale).to_string());
         } else {
             live_error = Some(
                 outcome
                     .error_message
                     .filter(|s| !s.is_empty())
-                    .unwrap_or_else(|| "Codex 实时配额查询失败".to_string()),
+                    .unwrap_or_else(|| codex_live_query_failed(params.locale).to_string()),
             );
         }
     }
@@ -831,22 +910,24 @@ where
             snapshot_at: None,
             groups: Vec::new(),
             extra: None,
-            error_message: Some("当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口".to_string()),
+            error_message: Some(codex_api_key_mode(params.locale).to_string()),
             cached: false,
         };
     }
 
     if auth_mode == "signedOut" {
-        live_error = Some("Codex 当前尚未登录 ChatGPT 账号".to_string());
+        live_error = Some(codex_signed_out_short(params.locale).to_string());
     }
 
     let env_clone = params.env.clone();
     let fetched_clone = fetched_at.clone();
-    let snapshot =
-        tokio::task::spawn_blocking(move || read_codex_snapshot_quota(&env_clone, &fetched_clone))
-            .await
-            .ok()
-            .flatten();
+    let locale = params.locale;
+    let snapshot = tokio::task::spawn_blocking(move || {
+        read_codex_snapshot_quota_with_locale(&env_clone, &fetched_clone, locale)
+    })
+    .await
+    .ok()
+    .flatten();
 
     if let Some(entry) = cached_entry {
         if entry.status == QuotaStatus::Ready && entry.origin == QuotaOrigin::Live {
@@ -857,7 +938,9 @@ where
                     .and_then(parse_timestamp_str)
                     .unwrap_or(-1);
                 if cached_ms >= snap_ms {
-                    if let Some(fb) = fallback_with_cache(Some(entry), live_error.as_deref()) {
+                    if let Some(fb) =
+                        fallback_with_cache_locale(Some(entry), live_error.as_deref(), locale)
+                    {
                         return fb;
                     }
                 }
@@ -869,12 +952,12 @@ where
         snap.error_message = live_error
             .as_deref()
             .filter(|s| !s.is_empty())
-            .map(|msg| format!("{msg}，已回退本地会话快照"));
+            .map(|msg| append_snapshot_suffix(msg, locale));
         persist_source_to_cache(params.cache_path, "codex", &snap).await;
         return snap;
     }
 
-    if let Some(fb) = fallback_with_cache(cached_entry, live_error.as_deref()) {
+    if let Some(fb) = fallback_with_cache_locale(cached_entry, live_error.as_deref(), locale) {
         return fb;
     }
 
@@ -889,7 +972,7 @@ where
             snapshot_at: None,
             groups: Vec::new(),
             extra: None,
-            error_message: Some("Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额".to_string()),
+            error_message: Some(codex_signed_out_hint(locale).to_string()),
             cached: false,
         };
     }
@@ -915,9 +998,9 @@ where
         groups: Vec::new(),
         extra: None,
         error_message: Some(if has_codex_dir {
-            live_error.unwrap_or_else(|| "未读取到 Codex 账户配额".to_string())
+            live_error.unwrap_or_else(|| codex_quota_unreadable(locale).to_string())
         } else {
-            "未检测到 Codex 客户端或本地记录".to_string()
+            codex_missing_client_and_logs(locale).to_string()
         }),
         cached: false,
     }
@@ -1080,6 +1163,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(move || async move {
                 c1.fetch_add(1, Ordering::SeqCst);
@@ -1113,6 +1197,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0 + 60_000,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(move || async move {
                 c2.fetch_add(1, Ordering::SeqCst);
@@ -1139,6 +1224,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0 + DEFAULT_QUOTA_CACHE_TTL_MS + 10_000,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(move || async move {
                 c3.fetch_add(1, Ordering::SeqCst);
@@ -1170,6 +1256,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(|| async {
                 CodexLiveOutcome {
@@ -1209,6 +1296,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(|| async {
                 CodexLiveOutcome {
@@ -1236,6 +1324,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0,
                 timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(|| async {
                 CodexLiveOutcome {
@@ -1253,5 +1342,207 @@ mod tests {
             .as_deref()
             .unwrap_or("")
             .contains("尚未登录"));
+    }
+
+    fn has_han(s: &str) -> bool {
+        s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    }
+
+    #[tokio::test]
+    async fn codex_english_locale_emits_english_without_han() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache_path = dir.path().join("quota-cache.json");
+        let fake_home = dir.path().join("home");
+        let archived_dir = fake_home.join(".codex").join("archived_sessions");
+        fs::create_dir_all(&archived_dir).expect("mkdir");
+        fs::write(
+            archived_dir.join("session-1.jsonl"),
+            format!(
+                "{}\n",
+                json!({
+                    "type": "event_msg",
+                    "timestamp": "2026-12-25T07:00:00.000Z",
+                    "payload": {
+                        "type": "token_count",
+                        "rate_limits": {
+                            "limit_id": "codex",
+                            "primary": { "used_percent": 30, "window_minutes": 300, "resets_at": 1798200000 },
+                            "secondary": { "used_percent": 45, "window_minutes": 10080, "resets_at": 1798347716 },
+                            "plan_type": "plus"
+                        }
+                    }
+                })
+            ),
+        )
+        .expect("write snap");
+
+        let env = QuotaEnv::for_test(fake_home, BTreeMap::new());
+        let t0 = parse_timestamp_str("2026-12-26T08:00:00.000Z").expect("t0");
+
+        let parsed = parse_codex_rate_limits_result_with_locale(
+            &json!({
+                "rateLimits": {
+                    "limitId": "codex",
+                    "primary": { "usedPercent": 12, "windowDurationMins": 300, "resetsAt": 1798204088 },
+                    "secondary": { "usedPercent": 40, "windowDurationMins": 10080, "resetsAt": 1798347716 }
+                }
+            }),
+            "2026-12-26T08:00:00.000Z",
+            Locale::En,
+        )
+        .expect("en parse");
+        assert_eq!(parsed.groups[0].name, "Codex Quota");
+        assert_eq!(parsed.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(parsed.groups[0].buckets[1].label, "7-Day Window");
+
+        // Seed cache in Chinese, read fresh cache hit in English.
+        let zh_live = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &env,
+                cache_path: &cache_path,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::Zh,
+            },
+            Some(|| async {
+                CodexLiveOutcome {
+                    ok: true,
+                    result: Some(json!({
+                        "rateLimits": {
+                            "limitId": "codex",
+                            "primary": { "usedPercent": 10, "windowDurationMins": 300 }
+                        }
+                    })),
+                    auth_mode: "chatgpt".to_string(),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(zh_live.groups[0].name, "Codex 配额");
+
+        let en_hit = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &env,
+                cache_path: &cache_path,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0 + 1_000,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            None::<fn() -> std::future::Ready<CodexLiveOutcome>>,
+        )
+        .await;
+        assert!(en_hit.cached);
+        assert_eq!(en_hit.groups[0].name, "Codex Quota");
+        assert_eq!(en_hit.groups[0].buckets[0].label, "5-Hour Window");
+
+        // Snapshot fallback in English.
+        let snap_cache = dir.path().join("snap-cache.json");
+        let snap_en = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &env,
+                cache_path: &snap_cache,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            Some(|| async {
+                CodexLiveOutcome {
+                    ok: false,
+                    result: None,
+                    auth_mode: "unknown".to_string(),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(snap_en.origin, QuotaOrigin::Snapshot);
+        assert_eq!(snap_en.groups[0].name, "Codex Quota");
+        assert_eq!(snap_en.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(snap_en.groups[0].buckets[1].label, "7-Day Window");
+        let snap_msg = snap_en.error_message.as_deref().unwrap_or("");
+        assert!(snap_msg.contains("(fell back to local session snapshot)"));
+        assert!(!has_han(snap_msg));
+
+        // API Key mode in English.
+        let empty_home = dir.path().join("empty-home");
+        let empty_env = QuotaEnv::for_test(empty_home, BTreeMap::new());
+        let empty_cache = dir.path().join("empty-cache.json");
+        let api_key = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &empty_env,
+                cache_path: &empty_cache,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            Some(|| async {
+                CodexLiveOutcome {
+                    ok: true,
+                    result: Some(json!({ "rateLimits": null })),
+                    auth_mode: "apiKey".to_string(),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(api_key.status, QuotaStatus::Unsupported);
+        assert!(!has_han(api_key.error_message.as_deref().unwrap_or("")));
+
+        // Signed out mode in English.
+        let signed_out = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &empty_env,
+                cache_path: &empty_cache,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            Some(|| async {
+                CodexLiveOutcome {
+                    ok: false,
+                    result: None,
+                    auth_mode: "signedOut".to_string(),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(signed_out.status, QuotaStatus::Missing);
+        assert!(!has_han(signed_out.error_message.as_deref().unwrap_or("")));
+
+        // Missing client and logs in English.
+        let missing = fetch_codex_quota_with_live(
+            &CodexFetchParams {
+                force: false,
+                env: &empty_env,
+                cache_path: &empty_cache,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: CODEX_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            Some(|| async {
+                CodexLiveOutcome {
+                    ok: false,
+                    result: None,
+                    auth_mode: "unknown".to_string(),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(missing.status, QuotaStatus::Missing);
+        assert!(!has_han(missing.error_message.as_deref().unwrap_or("")));
     }
 }

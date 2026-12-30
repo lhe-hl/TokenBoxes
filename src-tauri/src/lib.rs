@@ -1,6 +1,6 @@
 pub mod core;
 
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicU8, Ordering};
 use std::sync::{Arc, Mutex as StdMutex};
 
 use tauri::image::Image;
@@ -12,10 +12,14 @@ use tauri::{
 };
 use tokio::sync::watch;
 
+use crate::core::i18n::{
+    detect_system_locale, localize_known_message, localize_usage_report, tray_quit_label,
+    tray_toggle_label, usage_scan_task_failed, Locale,
+};
 use crate::core::quota::types::{QuotaQueryOptions, QuotaResponse};
 use crate::core::quota::{QuotaCoordinator, QuotaFetchConfig};
 use crate::core::types::UsageReport;
-use crate::core::usage::run_scan;
+use crate::core::usage::run_scan_locale;
 
 const MAIN_WINDOW_LABEL: &str = "main";
 const TRAY_ID: &str = "tokenboxes-tray";
@@ -138,7 +142,7 @@ impl UsageScanCoordinator {
                     let result = tokio::task::spawn_blocking(task_fn)
                         .await
                         .map(Arc::new)
-                        .map_err(|err| format!("usage scan task failed: {err}"));
+                        .map_err(|err| usage_scan_task_failed(Locale::Zh, &err));
                     guard.complete(result.clone());
                     return result.map(|arc| (*arc).clone());
                 }
@@ -147,10 +151,61 @@ impl UsageScanCoordinator {
     }
 }
 
-#[derive(Default)]
+struct TrayMenuItems {
+    toggle: MenuItem<tauri::Wry>,
+    quit: MenuItem<tauri::Wry>,
+}
+
 struct AppState {
     usage_coordinator: UsageScanCoordinator,
     quota_coordinator: QuotaCoordinator,
+    locale: AtomicU8,
+    tray_items: StdMutex<Option<TrayMenuItems>>,
+    tray_update_lock: tokio::sync::Mutex<()>,
+}
+
+impl AppState {
+    fn new(initial_locale: Locale) -> Self {
+        Self {
+            usage_coordinator: UsageScanCoordinator::new(),
+            quota_coordinator: QuotaCoordinator::new(),
+            locale: AtomicU8::new(initial_locale.to_u8()),
+            tray_items: StdMutex::new(None),
+            tray_update_lock: tokio::sync::Mutex::new(()),
+        }
+    }
+
+    fn current_locale(&self) -> Locale {
+        Locale::from_u8(self.locale.load(Ordering::Relaxed))
+    }
+
+    fn set_locale(&self, locale: Locale) {
+        self.locale.store(locale.to_u8(), Ordering::Relaxed);
+    }
+
+    fn set_tray_items(&self, toggle: MenuItem<tauri::Wry>, quit: MenuItem<tauri::Wry>) {
+        let mut guard = self
+            .tray_items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        *guard = Some(TrayMenuItems { toggle, quit });
+    }
+
+    fn tray_items(&self) -> Option<(MenuItem<tauri::Wry>, MenuItem<tauri::Wry>)> {
+        let guard = self
+            .tray_items
+            .lock()
+            .unwrap_or_else(|poisoned| poisoned.into_inner());
+        guard
+            .as_ref()
+            .map(|items| (items.toggle.clone(), items.quit.clone()))
+    }
+}
+
+impl Default for AppState {
+    fn default() -> Self {
+        Self::new(detect_system_locale())
+    }
 }
 
 fn show_and_focus_window(app: &AppHandle) {
@@ -198,10 +253,23 @@ fn apply_window_material(window: &WebviewWindow) {
     }
 }
 
-fn setup_tray(app: &AppHandle) -> tauri::Result<()> {
-    let toggle_item =
-        MenuItem::with_id(app, MENU_TOGGLE_ID, "显示 / 隐藏窗口", true, None::<&str>)?;
-    let quit_item = MenuItem::with_id(app, MENU_QUIT_ID, "退出 TokenBoxes", true, None::<&str>)?;
+fn setup_tray(app: &AppHandle, state: &AppState) -> tauri::Result<()> {
+    let locale = state.current_locale();
+    let toggle_item = MenuItem::with_id(
+        app,
+        MENU_TOGGLE_ID,
+        tray_toggle_label(locale),
+        true,
+        None::<&str>,
+    )?;
+    let quit_item = MenuItem::with_id(
+        app,
+        MENU_QUIT_ID,
+        tray_quit_label(locale),
+        true,
+        None::<&str>,
+    )?;
+    state.set_tray_items(toggle_item.clone(), quit_item.clone());
     let menu = Menu::with_items(app, &[&toggle_item, &quit_item])?;
 
     let mut builder = TrayIconBuilder::with_id(TRAY_ID)
@@ -318,8 +386,46 @@ fn widget_start_dragging(window: WebviewWindow) {
 }
 
 #[tauri::command]
-async fn widget_week(state: State<'_, AppState>) -> Result<UsageReport, String> {
-    state.usage_coordinator.run_with(run_scan).await
+fn widget_get_locale(state: State<'_, AppState>) -> String {
+    state.current_locale().as_lang_tag().to_string()
+}
+
+#[tauri::command]
+async fn widget_set_locale(state: State<'_, AppState>, locale: String) -> Result<String, String> {
+    let resolved = Locale::resolve_setting(&locale, state.current_locale());
+    state.set_locale(resolved);
+
+    // Serialize tray updates so rapid switches cannot overwrite the latest locale or tear items.
+    // Release the StdMutex before spawning onto the blocking pool, where MenuItem::set_text
+    // dispatches to the main thread without blocking Tokio async workers.
+    let _update_guard = state.tray_update_lock.lock().await;
+    let latest = state.current_locale();
+    if let Some((toggle_item, quit_item)) = state.tray_items() {
+        let _ = tokio::task::spawn_blocking(move || {
+            let _ = toggle_item.set_text(tray_toggle_label(latest));
+            let _ = quit_item.set_text(tray_quit_label(latest));
+        })
+        .await;
+    }
+
+    Ok(resolved.as_lang_tag().to_string())
+}
+
+#[tauri::command]
+async fn widget_week(
+    state: State<'_, AppState>,
+    locale: Option<String>,
+) -> Result<UsageReport, String> {
+    let effective_locale = Locale::from_raw_or(locale.as_deref(), state.current_locale());
+    state
+        .usage_coordinator
+        .run_with(move || run_scan_locale(effective_locale))
+        .await
+        .map(|mut report| {
+            localize_usage_report(&mut report, effective_locale);
+            report
+        })
+        .map_err(|err| localize_known_message(&err, effective_locale))
 }
 
 #[tauri::command]
@@ -328,7 +434,8 @@ async fn widget_quota(
     options: Option<QuotaQueryOptions>,
 ) -> Result<QuotaResponse, String> {
     let opts = options.unwrap_or_default();
-    let config = QuotaFetchConfig::from_process();
+    let mut config = QuotaFetchConfig::from_process();
+    config.locale = state.current_locale();
     Ok(state.quota_coordinator.fetch(&opts, &config).await)
 }
 
@@ -341,7 +448,8 @@ pub fn run() {
         .manage(AppState::default())
         .setup(|app| {
             let handle = app.handle();
-            setup_tray(handle)?;
+            let state = app.state::<AppState>();
+            setup_tray(handle, &state)?;
             create_main_window(handle)?;
             Ok(())
         })
@@ -350,6 +458,8 @@ pub fn run() {
             widget_close,
             widget_set_theme,
             widget_start_dragging,
+            widget_get_locale,
+            widget_set_locale,
             widget_week,
             widget_quota,
         ])
@@ -428,5 +538,23 @@ mod tests {
             .expect("join ok")
             .expect("scan ok");
         assert_eq!(res.range_end, "recovered");
+    }
+
+    #[test]
+    fn app_state_locale_switching_handles_explicit_and_system_values() {
+        let state = AppState::new(Locale::Zh);
+        assert_eq!(state.current_locale(), Locale::Zh);
+
+        let en = Locale::resolve_setting("en-US", state.current_locale());
+        state.set_locale(en);
+        assert_eq!(state.current_locale(), Locale::En);
+
+        let zh = Locale::resolve_setting("zh-CN", state.current_locale());
+        state.set_locale(zh);
+        assert_eq!(state.current_locale(), Locale::Zh);
+
+        let sys = Locale::resolve_setting("system", state.current_locale());
+        state.set_locale(sys);
+        assert_eq!(state.current_locale(), detect_system_locale());
     }
 }

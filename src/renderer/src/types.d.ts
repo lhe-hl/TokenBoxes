@@ -1,10 +1,12 @@
 type ThemeMode = "light" | "dark";
+type LocaleMode = "zh-CN" | "en";
 
 interface WidgetBridge {
   minimize: () => void;
   close: () => void;
   setTheme?: (theme: ThemeMode) => void;
-  getWeek?: () => Promise<import("./tokens").UsageReport>;
+  setLanguage?: (lang: LocaleMode) => void;
+  getWeek?: (options?: { lang?: LocaleMode }) => Promise<import("./tokens").UsageReport>;
   getQuota?: (
     options?: import("./quota").QuotaQueryOptions
   ) => Promise<import("./quota").SourceQuota | import("./quota").QuotaBatchResponse | null>;

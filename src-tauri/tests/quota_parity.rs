@@ -129,6 +129,19 @@ if (mode === "hang") {
 }
 "#;
 
+fn resolve_node_bin() -> PathBuf {
+    let exe_name = if cfg!(windows) { "node.exe" } else { "node" };
+    if let Some(paths) = std::env::var_os("PATH") {
+        for dir in std::env::split_paths(&paths) {
+            let candidate = dir.join(exe_name);
+            if candidate.is_file() {
+                return candidate;
+            }
+        }
+    }
+    PathBuf::from("node")
+}
+
 fn run_node_quota(
     home: &Path,
     data_dir: &Path,
@@ -138,7 +151,7 @@ fn run_node_quota(
     args: &[&str],
 ) -> Value {
     let script = repo_root().join("scripts").join("scan-quota.mjs");
-    let mut cmd = Command::new("node");
+    let mut cmd = Command::new(resolve_node_bin());
     cmd.arg(&script)
         .args(args)
         .env("HOME", home)
@@ -237,6 +250,7 @@ fn build_rust_config(
         now_ms: None,
         codex_timeout_ms: 12_000,
         agy_timeout_ms: 28_000,
+        locale: tokenboxes_lib::core::i18n::Locale::Zh,
     }
 }
 
@@ -269,6 +283,8 @@ async fn rust_and_node_quota_live_and_cache_interop_match_exactly() {
                 source: Some("all".to_string()),
                 force: true,
                 cache_only: false,
+                lang: None,
+                locale: None,
             },
             &rust_cfg,
         )
@@ -287,6 +303,8 @@ async fn rust_and_node_quota_live_and_cache_interop_match_exactly() {
                     source: Some("all".to_string()),
                     force: false,
                     cache_only: true,
+                    lang: None,
+                    locale: None,
                 },
                 &build_rust_config(&home, &node_data, None, None, &[]),
             )
@@ -350,6 +368,8 @@ async fn rust_and_node_quota_api_key_signed_out_and_auth_error_match() {
                         source: Some(source.to_string()),
                         force: true,
                         cache_only: false,
+                        lang: None,
+                        locale: None,
                     },
                     &rust_cfg,
                 )
@@ -388,6 +408,8 @@ async fn hanging_cli_subprocesses_are_killed_promptly_on_timeout_and_deduped() {
         source: Some("all".to_string()),
         force: true,
         cache_only: false,
+        lang: None,
+        locale: None,
     };
 
     let started = Instant::now();
@@ -409,4 +431,211 @@ async fn hanging_cli_subprocesses_are_killed_promptly_on_timeout_and_deduped() {
         .as_str()
         .unwrap_or("")
         .contains("超时"));
+}
+
+#[tokio::test]
+async fn rust_and_node_quota_english_live_cache_and_errors_match_exactly() {
+    let tmp = tempfile::tempdir().expect("tempdir");
+    let home = tmp.path().join("home");
+    let bin_dir = tmp.path().join("bin");
+    let node_zh_data = tmp.path().join("node-zh");
+    let node_en_data = tmp.path().join("node-en");
+    let rust_en_data = tmp.path().join("rust-en");
+    fs::create_dir_all(&home).expect("home");
+    fs::create_dir_all(&bin_dir).expect("bin");
+
+    let codex_bin = write_mock_cli(&bin_dir, "mock-codex", MOCK_CODEX_LIVE_JS);
+    let agy_bin = write_mock_cli(&bin_dir, "mock-agy", MOCK_AGY_LIVE_JS);
+
+    // 1. Live English output parity (all sources)
+    let node_live_en = normalize_quota_json(run_node_quota(
+        &home,
+        &node_en_data,
+        Some(&codex_bin),
+        Some(&agy_bin),
+        &[],
+        &["--source=all", "--force", "--lang=en"],
+    ));
+    let rust_cfg_en =
+        build_rust_config(&home, &rust_en_data, Some(&codex_bin), Some(&agy_bin), &[]);
+    let rust_live_en = normalize_quota_json(
+        serde_json::to_value(
+            fetch_quota_with(
+                QuotaQueryOptions {
+                    source: Some("all".to_string()),
+                    force: true,
+                    cache_only: false,
+                    lang: Some("en".to_string()),
+                    locale: None,
+                },
+                &rust_cfg_en,
+            )
+            .await,
+        )
+        .expect("serialize"),
+    );
+    assert_eq!(rust_live_en, node_live_en);
+
+    // 2. Cross-language cache interop: Node writes zh-CN -> read both in en
+    let _ = run_node_quota(
+        &home,
+        &node_zh_data,
+        Some(&codex_bin),
+        Some(&agy_bin),
+        &[],
+        &["--source=all", "--force"],
+    );
+    let node_reads_zh_as_en = normalize_quota_json(run_node_quota(
+        &home,
+        &node_zh_data,
+        None,
+        None,
+        &[],
+        &["--source=all", "--cache-only", "--lang=en"],
+    ));
+    let rust_reads_zh_as_en = normalize_quota_json(
+        serde_json::to_value(
+            fetch_quota_with(
+                QuotaQueryOptions {
+                    source: Some("all".to_string()),
+                    force: false,
+                    cache_only: true,
+                    lang: Some("en".to_string()),
+                    locale: None,
+                },
+                &build_rust_config(&home, &node_zh_data, None, None, &[]),
+            )
+            .await,
+        )
+        .expect("serialize"),
+    );
+    assert_eq!(rust_reads_zh_as_en, node_reads_zh_as_en);
+
+    // 3. Cross-language cache interop: Rust writes en -> read both in zh-CN
+    let node_reads_en_as_zh = normalize_quota_json(run_node_quota(
+        &home,
+        &rust_en_data,
+        None,
+        None,
+        &[],
+        &["--source=all", "--cache-only", "--lang=zh-CN"],
+    ));
+    let rust_reads_en_as_zh = normalize_quota_json(
+        serde_json::to_value(
+            fetch_quota_with(
+                QuotaQueryOptions {
+                    source: Some("all".to_string()),
+                    force: false,
+                    cache_only: true,
+                    lang: Some("zh-CN".to_string()),
+                    locale: None,
+                },
+                &build_rust_config(&home, &rust_en_data, None, None, &[]),
+            )
+            .await,
+        )
+        .expect("serialize"),
+    );
+    assert_eq!(rust_reads_en_as_zh, node_reads_en_as_zh);
+
+    // 4. Error / auth states in English
+    for (mode, source, env_key) in [
+        ("apikey", "codex", "MOCK_CODEX_MODE"),
+        ("signedout", "codex", "MOCK_CODEX_MODE"),
+        ("auth_err", "antigravity", "MOCK_AGY_MODE"),
+    ] {
+        let node_data = tmp.path().join(format!("node-en-{mode}"));
+        let rust_data = tmp.path().join(format!("rust-en-{mode}"));
+        let extra = [(env_key, mode)];
+
+        let node_val = normalize_quota_json(run_node_quota(
+            &home,
+            &node_data,
+            Some(&codex_bin),
+            Some(&agy_bin),
+            &extra,
+            &[&format!("--source={source}"), "--force", "--lang=en"],
+        ));
+        let rust_cfg =
+            build_rust_config(&home, &rust_data, Some(&codex_bin), Some(&agy_bin), &extra);
+        let rust_val = normalize_quota_json(
+            serde_json::to_value(
+                fetch_quota_with(
+                    QuotaQueryOptions {
+                        source: Some(source.to_string()),
+                        force: true,
+                        cache_only: false,
+                        lang: Some("en".to_string()),
+                        locale: None,
+                    },
+                    &rust_cfg,
+                )
+                .await,
+            )
+            .expect("serialize"),
+        );
+        assert_eq!(
+            rust_val, node_val,
+            "english parity mismatch for mode {mode}"
+        );
+    }
+
+    // 5. Missing binaries + Codex local session snapshot fallback in English
+    let snap_home = tmp.path().join("snap-home");
+    let archived_dir = snap_home.join(".codex").join("archived_sessions");
+    fs::create_dir_all(&archived_dir).expect("archived dir");
+    fs::write(
+        archived_dir.join("session.jsonl"),
+        format!(
+            "{}\n",
+            serde_json::json!({
+                "type": "event_msg",
+                "timestamp": "2026-12-25T07:00:00.000Z",
+                "payload": {
+                    "type": "token_count",
+                    "rate_limits": {
+                        "limit_id": "codex",
+                        "primary": { "used_percent": 30, "window_minutes": 300, "resets_at": 1798200000 },
+                        "secondary": { "used_percent": 45, "window_minutes": 10080, "resets_at": 1798347716 },
+                        "plan_type": "plus"
+                    }
+                }
+            })
+        ),
+    )
+    .expect("write snapshot");
+
+    let snap_node_data = tmp.path().join("snap-node-en");
+    let snap_rust_data = tmp.path().join("snap-rust-en");
+    let empty_path_env = [("PATH", "")];
+    let node_snap_en = normalize_quota_json(run_node_quota(
+        &snap_home,
+        &snap_node_data,
+        None,
+        None,
+        &empty_path_env,
+        &["--source=all", "--force", "--lang=en"],
+    ));
+    let rust_snap_cfg = build_rust_config(&snap_home, &snap_rust_data, None, None, &empty_path_env);
+    let rust_snap_en = normalize_quota_json(
+        serde_json::to_value(
+            fetch_quota_with(
+                QuotaQueryOptions {
+                    source: Some("all".to_string()),
+                    force: true,
+                    cache_only: false,
+                    lang: Some("en".to_string()),
+                    locale: None,
+                },
+                &rust_snap_cfg,
+            )
+            .await,
+        )
+        .expect("serialize"),
+    );
+    assert_eq!(rust_snap_en, node_snap_en);
+    assert!(rust_snap_en["sources"]["codex"]["errorMessage"]
+        .as_str()
+        .unwrap_or("")
+        .contains("(fell back to local session snapshot)"));
 }

@@ -6,8 +6,14 @@ use std::time::Duration;
 use serde_json::Value;
 use tokio::io::AsyncReadExt;
 
+use crate::core::i18n::{
+    agy_cli_not_found, agy_cli_not_found_hint, agy_default_group_name, agy_invalid_format,
+    agy_no_buckets, agy_no_data, agy_not_logged_in, agy_query_failed,
+    agy_query_failed_check_network, agy_timeout, agy_window_label, localize_source_quota,
+    quota_window_generic_label, Locale,
+};
 use crate::core::quota::cache::{
-    fallback_with_cache, is_cache_fresh, load_quota_cache, persist_source_to_cache,
+    fallback_with_cache_locale, is_cache_fresh, load_quota_cache, persist_source_to_cache,
 };
 use crate::core::quota::discover::{
     build_cli_command, find_agy_binary, terminate_process_tree, QuotaEnv,
@@ -72,11 +78,13 @@ fn normalize_agy_window(window_name: Option<&str>) -> QuotaWindow {
     }
 }
 
-fn normalize_agy_bucket_label(bucket: &serde_json::Map<String, Value>) -> String {
-    match bucket.get("window").and_then(Value::as_str) {
-        Some("5h") => return "5 小时窗口".to_string(),
-        Some("weekly") => return "每周窗口".to_string(),
-        _ => {}
+fn normalize_agy_bucket_label(bucket: &serde_json::Map<String, Value>, locale: Locale) -> String {
+    if let Some(lbl) = bucket
+        .get("window")
+        .and_then(Value::as_str)
+        .and_then(|w| agy_window_label(w, locale))
+    {
+        return lbl.to_string();
     }
     if let Some(name) = bucket
         .get("name")
@@ -93,7 +101,7 @@ fn normalize_agy_bucket_label(bucket: &serde_json::Map<String, Value>) -> String
             Value::Number(n) => Some(n.to_string()),
             _ => None,
         })
-        .unwrap_or_else(|| "配额窗口".to_string())
+        .unwrap_or_else(|| quota_window_generic_label(locale).to_string())
 }
 
 fn slugify_group_id(name: &str) -> String {
@@ -132,16 +140,17 @@ pub fn parse_json_from_mixed_output(raw_text: &str) -> Option<Value> {
     }
 }
 
-/// Parse the JSON output from `agy usage --json`.
-pub fn parse_antigravity_usage_json(
+/// Parse the JSON output from `agy usage --json` in the given `Locale`.
+pub fn parse_antigravity_usage_json_with_locale(
     raw_text: &str,
     fetched_at: &str,
+    locale: Locale,
 ) -> Result<SourceQuota, String> {
     let Some(parsed) = parse_json_from_mixed_output(raw_text) else {
-        return Err("Antigravity CLI 返回格式异常".to_string());
+        return Err(agy_invalid_format(locale).to_string());
     };
     let Some(obj) = parsed.as_object() else {
-        return Err("Antigravity CLI 返回格式异常".to_string());
+        return Err(agy_invalid_format(locale).to_string());
     };
 
     if let Some(status) = obj
@@ -152,10 +161,10 @@ pub fn parse_antigravity_usage_json(
         if status != "SUCCESS" {
             let detail = first_non_empty_text(obj.get("error"), obj.get("response"));
             if is_auth_error_detail(detail) {
-                return Err("Antigravity CLI 未登录或登录已过期，请先运行 agy login".to_string());
+                return Err(agy_not_logged_in(locale).to_string());
             }
             return Err(if detail.is_empty() {
-                "Antigravity 配额查询失败".to_string()
+                agy_query_failed(locale).to_string()
             } else {
                 detail.to_string()
             });
@@ -235,7 +244,7 @@ pub fn parse_antigravity_usage_json(
 
             buckets.push(QuotaBucket {
                 id: bucket_id,
-                label: normalize_agy_bucket_label(bucket),
+                label: normalize_agy_bucket_label(bucket, locale),
                 window,
                 window_minutes,
                 remaining_percent,
@@ -256,7 +265,9 @@ pub fn parse_antigravity_usage_json(
             let id_source = group_name_opt.unwrap_or(&fallback_id_source);
             groups.push(QuotaGroup {
                 id: slugify_group_id(id_source),
-                name: group_name_opt.unwrap_or("模型组").to_string(),
+                name: group_name_opt
+                    .unwrap_or_else(|| agy_default_group_name(locale))
+                    .to_string(),
                 subtitle: clean_agy_group_subtitle(
                     group.get("description").and_then(Value::as_str),
                 ),
@@ -269,7 +280,7 @@ pub fn parse_antigravity_usage_json(
         let summary_text =
             first_non_empty_text(data.and_then(|d| d.get("description")), obj.get("response"));
         return Err(if summary_text.is_empty() {
-            "当前 Antigravity 账号未返回可展示的分段配额".to_string()
+            agy_no_buckets(locale).to_string()
         } else {
             summary_text.to_string()
         });
@@ -288,6 +299,14 @@ pub fn parse_antigravity_usage_json(
         error_message: None,
         cached: false,
     })
+}
+
+/// Parse the JSON output from `agy usage --json` (defaults to Chinese).
+pub fn parse_antigravity_usage_json(
+    raw_text: &str,
+    fetched_at: &str,
+) -> Result<SourceQuota, String> {
+    parse_antigravity_usage_json_with_locale(raw_text, fetched_at, Locale::Zh)
 }
 
 async fn read_pipe_bounded<R: tokio::io::AsyncRead + Unpin>(
@@ -317,7 +336,12 @@ async fn read_pipe_bounded<R: tokio::io::AsyncRead + Unpin>(
     (out, overflow)
 }
 
-pub async fn query_agy_cli(agy_bin: &Path, env: &QuotaEnv, timeout_ms: u64) -> AgyLiveOutcome {
+pub async fn query_agy_cli_with_locale(
+    agy_bin: &Path,
+    env: &QuotaEnv,
+    timeout_ms: u64,
+    locale: Locale,
+) -> AgyLiveOutcome {
     let mut cmd = build_cli_command(agy_bin, &["usage", "--json"], env);
     cmd.stdin(Stdio::null());
 
@@ -329,9 +353,9 @@ pub async fn query_agy_cli(agy_bin: &Path, env: &QuotaEnv, timeout_ms: u64) -> A
                 ok: false,
                 stdout: None,
                 error_message: Some(if is_auth_error_detail(&detail) {
-                    "Antigravity CLI 未登录或会话已过期，请先运行 agy login".to_string()
+                    agy_not_logged_in(locale).to_string()
                 } else {
-                    "Antigravity 配额查询失败，请确认网络和登录状态".to_string()
+                    agy_query_failed_check_network(locale).to_string()
                 }),
             };
         }
@@ -355,7 +379,7 @@ pub async fn query_agy_cli(agy_bin: &Path, env: &QuotaEnv, timeout_ms: u64) -> A
             AgyLiveOutcome {
                 ok: false,
                 stdout: None,
-                error_message: Some("Antigravity 配额查询超时，请检查网络或代理设置".to_string()),
+                error_message: Some(agy_timeout(locale).to_string()),
             }
         }
         Ok((stdout_bytes, stderr_bytes, status_res)) => {
@@ -377,19 +401,23 @@ pub async fn query_agy_cli(agy_bin: &Path, env: &QuotaEnv, timeout_ms: u64) -> A
                     ok: false,
                     stdout: None,
                     error_message: Some(if is_auth_error_detail(&detail) {
-                        "Antigravity CLI 未登录或会话已过期，请先运行 agy login".to_string()
+                        agy_not_logged_in(locale).to_string()
                     } else {
-                        "Antigravity 配额查询失败，请确认网络和登录状态".to_string()
+                        agy_query_failed_check_network(locale).to_string()
                     }),
                 };
             }
             AgyLiveOutcome {
                 ok: false,
                 stdout: None,
-                error_message: Some("Antigravity CLI 未返回数据".to_string()),
+                error_message: Some(agy_no_data(locale).to_string()),
             }
         }
     }
+}
+
+pub async fn query_agy_cli(agy_bin: &Path, env: &QuotaEnv, timeout_ms: u64) -> AgyLiveOutcome {
+    query_agy_cli_with_locale(agy_bin, env, timeout_ms, Locale::Zh).await
 }
 
 pub struct AgyFetchParams<'a> {
@@ -399,6 +427,7 @@ pub struct AgyFetchParams<'a> {
     pub ttl_ms: i64,
     pub now_ms: i64,
     pub timeout_ms: u64,
+    pub locale: Locale,
 }
 
 pub async fn fetch_antigravity_quota_with_live<F, Fut>(
@@ -414,6 +443,7 @@ where
 
     if !params.force && is_cache_fresh(cached_entry, params.ttl_ms, params.now_ms) {
         if let Some(mut hit) = cached_entry.cloned() {
+            localize_source_quota(&mut hit, params.locale);
             hit.cached = true;
             return hit;
         }
@@ -425,9 +455,13 @@ where
     let outcome = if let Some(custom_fn) = query_live {
         custom_fn().await
     } else if let Some(agy_bin) = find_agy_binary(params.env) {
-        query_agy_cli(&agy_bin, params.env, params.timeout_ms).await
+        query_agy_cli_with_locale(&agy_bin, params.env, params.timeout_ms, params.locale).await
     } else {
-        if let Some(fb) = fallback_with_cache(cached_entry, Some("未检测到 agy CLI")) {
+        if let Some(fb) = fallback_with_cache_locale(
+            cached_entry,
+            Some(agy_cli_not_found(params.locale)),
+            params.locale,
+        ) {
             return fb;
         }
         return SourceQuota {
@@ -440,21 +474,25 @@ where
             snapshot_at: None,
             groups: Vec::new(),
             extra: None,
-            error_message: Some(
-                "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额".to_string(),
-            ),
+            error_message: Some(agy_cli_not_found_hint(params.locale).to_string()),
             cached: false,
         };
     };
 
     if outcome.ok {
-        match parse_antigravity_usage_json(outcome.stdout.as_deref().unwrap_or(""), &fetched_at) {
+        match parse_antigravity_usage_json_with_locale(
+            outcome.stdout.as_deref().unwrap_or(""),
+            &fetched_at,
+            params.locale,
+        ) {
             Ok(quota) => {
                 persist_source_to_cache(params.cache_path, "antigravity", &quota).await;
                 return quota;
             }
             Err(err_msg) => {
-                if let Some(fb) = fallback_with_cache(cached_entry, Some(&err_msg)) {
+                if let Some(fb) =
+                    fallback_with_cache_locale(cached_entry, Some(&err_msg), params.locale)
+                {
                     return fb;
                 }
                 return SourceQuota {
@@ -477,8 +515,9 @@ where
     let error_message = outcome
         .error_message
         .filter(|s| !s.is_empty())
-        .unwrap_or_else(|| "Antigravity 配额查询失败".to_string());
-    if let Some(fb) = fallback_with_cache(cached_entry, Some(&error_message)) {
+        .unwrap_or_else(|| agy_query_failed(params.locale).to_string());
+    if let Some(fb) = fallback_with_cache_locale(cached_entry, Some(&error_message), params.locale)
+    {
         return fb;
     }
 
@@ -599,6 +638,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0,
                 timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(|| async {
                 AgyLiveOutcome {
@@ -640,6 +680,7 @@ mod tests {
                 ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
                 now_ms: t0 + 10_000,
                 timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::Zh,
             },
             Some(|| async {
                 AgyLiveOutcome {
@@ -674,5 +715,144 @@ mod tests {
             clean_agy_group_subtitle(Some("MODELS WITHIN THIS GROUP: 智谱与深求")),
             Some("智谱与深求".to_string())
         );
+    }
+
+    fn has_han(s: &str) -> bool {
+        s.chars().any(|c| ('\u{4e00}'..='\u{9fff}').contains(&c))
+    }
+
+    #[tokio::test]
+    async fn antigravity_english_locale_emits_english_without_han() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let cache_path = dir.path().join("quota-cache.json");
+        let env = QuotaEnv::for_test(dir.path().join("home"), BTreeMap::new());
+        let t0 = parse_timestamp_str("2026-12-26T08:00:00.000Z").expect("t0");
+
+        let parsed = parse_antigravity_usage_json_with_locale(
+            &json!({
+                "status": "SUCCESS",
+                "command": {
+                    "data": {
+                        "groups": [{
+                            "buckets": [
+                                { "id": "b1", "window": "5h", "remaining_fraction": 0.5 },
+                                { "id": "b2", "window": "weekly", "remaining_fraction": 0.8 }
+                            ]
+                        }]
+                    }
+                }
+            })
+            .to_string(),
+            "2026-12-26T08:00:00.000Z",
+            Locale::En,
+        )
+        .expect("en parse");
+        assert_eq!(parsed.groups[0].name, "Model Group");
+        assert_eq!(parsed.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(parsed.groups[0].buckets[1].label, "Weekly Window");
+
+        let auth_err = parse_antigravity_usage_json_with_locale(
+            &json!({ "status": "ERROR", "error": "Unauthenticated: please sign in" }).to_string(),
+            "2026-12-26T08:00:00.000Z",
+            Locale::En,
+        )
+        .expect_err("auth err");
+        assert!(auth_err.contains("`agy login`"));
+        assert!(!has_han(&auth_err));
+
+        // Seed Chinese cache entry, then read fresh cache hit in English.
+        let zh_entry = fetch_antigravity_quota_with_live(
+            &AgyFetchParams {
+                force: false,
+                env: &env,
+                cache_path: &cache_path,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::Zh,
+            },
+            Some(|| async {
+                AgyLiveOutcome {
+                    ok: true,
+                    stdout: Some(
+                        json!({
+                            "status": "SUCCESS",
+                            "command": {
+                                "data": {
+                                    "groups": [{
+                                        "buckets": [{ "id": "g-5h", "window": "5h", "remaining_fraction": 0.7 }]
+                                    }]
+                                }
+                            }
+                        })
+                        .to_string(),
+                    ),
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        assert_eq!(zh_entry.groups[0].name, "模型组");
+
+        let en_hit = fetch_antigravity_quota_with_live(
+            &AgyFetchParams {
+                force: false,
+                env: &env,
+                cache_path: &cache_path,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0 + 1_000,
+                timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            None::<fn() -> std::future::Ready<AgyLiveOutcome>>,
+        )
+        .await;
+        assert!(en_hit.cached);
+        assert_eq!(en_hit.groups[0].name, "Model Group");
+        assert_eq!(en_hit.groups[0].buckets[0].label, "5-Hour Window");
+
+        let en_err_fallback = fetch_antigravity_quota_with_live(
+            &AgyFetchParams {
+                force: true,
+                env: &env,
+                cache_path: &cache_path,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0 + 2_000,
+                timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            Some(|| async {
+                AgyLiveOutcome {
+                    ok: false,
+                    stdout: None,
+                    error_message: None,
+                }
+            }),
+        )
+        .await;
+        let msg = en_err_fallback.error_message.as_deref().unwrap_or("");
+        assert!(msg.contains("(showing last cached result)"));
+        assert!(!has_han(msg));
+
+        let missing_cache = dir.path().join("empty-cache.json");
+        let missing_env = QuotaEnv::for_test(
+            dir.path().join("empty-home"),
+            BTreeMap::from([("PATH".to_string(), String::new())]),
+        );
+        let missing = fetch_antigravity_quota_with_live(
+            &AgyFetchParams {
+                force: false,
+                env: &missing_env,
+                cache_path: &missing_cache,
+                ttl_ms: DEFAULT_QUOTA_CACHE_TTL_MS,
+                now_ms: t0,
+                timeout_ms: AGY_TIMEOUT_MS,
+                locale: Locale::En,
+            },
+            None::<fn() -> std::future::Ready<AgyLiveOutcome>>,
+        )
+        .await;
+        assert_eq!(missing.status, QuotaStatus::Missing);
+        assert!(!has_han(missing.error_message.as_deref().unwrap_or("")));
     }
 }
