@@ -366,3 +366,111 @@ test("findCodexInIdeExtensions picks the highest versioned VS Code or Cursor ext
     fs.rmSync(tempDir, { recursive: true, force: true });
   }
 });
+
+test("scan-quota supports lang='en' across parsing, errors, and cross-language cache reads", async () => {
+  const tempDir = fs.mkdtempSync(path.join(os.tmpdir(), "tokenboxes-quota-en-"));
+  const cachePath = path.join(tempDir, "quota-cache.json");
+  const fakeHome = path.join(tempDir, "home");
+  const t0 = Date.parse("2026-12-30T08:00:00.000Z");
+
+  try {
+    const codexEn = parseCodexRateLimitsResult(
+      {
+        rateLimits: {
+          limitId: "codex",
+          primary: { usedPercent: 25, windowDurationMins: 300, resetsAt: 1798204088 },
+          secondary: { usedPercent: 40, windowDurationMins: 10080, resetsAt: 1798347716 },
+          planType: "plus"
+        }
+      },
+      "2026-12-30T08:00:00.000Z",
+      "en"
+    );
+    assert.equal(codexEn?.groups[0].name, "Codex Quota");
+    assert.equal(codexEn?.groups[0].buckets[0].label, "5-Hour Window");
+    assert.equal(codexEn?.groups[0].buckets[1].label, "7-Day Window");
+
+    const agyEn = parseAntigravityUsageJson(
+      JSON.stringify({
+        status: "SUCCESS",
+        command: {
+          name: "usage",
+          data: {
+            groups: [
+              {
+                name: "Gemini Models",
+                buckets: [
+                  { id: "g-5h", window: "5h", remaining_fraction: 0.9 },
+                  { id: "g-w", window: "weekly", remaining_fraction: 0.8 }
+                ]
+              }
+            ]
+          }
+        }
+      }),
+      "2026-12-30T08:00:00.000Z",
+      "en"
+    );
+    assert.equal(agyEn.ok, true);
+    assert.equal(agyEn.quota.groups[0].buckets[0].label, "5-Hour Window");
+    assert.equal(agyEn.quota.groups[0].buckets[1].label, "Weekly Window");
+
+    // Fetch & persist in default zh-CN, then read back via cache in en.
+    await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath,
+      nowMs: t0,
+      queryLive: async () => ({
+        ok: true,
+        result: {
+          rateLimits: {
+            limitId: "codex",
+            primary: { usedPercent: 10, windowDurationMins: 300, resetsAt: 1798280000 },
+            secondary: { usedPercent: 20, windowDurationMins: 10080, resetsAt: 1798347716 },
+            planType: "plus"
+          }
+        }
+      })
+    });
+
+    const cachedEn = readCachedQuotas({ cachePath, lang: "en" });
+    assert.equal(cachedEn.sources.codex?.groups[0].name, "Codex Quota");
+    assert.equal(cachedEn.sources.codex?.groups[0].buckets[0].label, "5-Hour Window");
+    assert.equal(cachedEn.sources.codex?.groups[0].buckets[1].label, "7-Day Window");
+
+    const ttlHitEn = await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath,
+      nowMs: t0 + 30_000,
+      lang: "en",
+      queryLive: async () => ({ ok: false, errorMessage: "should not run" })
+    });
+    assert.equal(ttlHitEn.cached, true);
+    assert.equal(ttlHitEn.groups[0].buckets[0].label, "5-Hour Window");
+
+    // English API Key & signedOut messages
+    const apiKeyEn = await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath: path.join(tempDir, "cache-auth.json"),
+      lang: "en",
+      queryLive: async () => ({ ok: true, result: { rateLimits: null }, authMode: "apiKey" })
+    });
+    assert.equal(apiKeyEn.status, "unsupported");
+    assert.match(apiKeyEn.errorMessage || "", /API Key pay-as-you-go mode/i);
+
+    const signedOutEn = await fetchCodexQuota({
+      home: fakeHome,
+      env: {},
+      cachePath: path.join(tempDir, "cache-auth.json"),
+      lang: "en",
+      queryLive: async () => ({ ok: false, authMode: "signedOut", errorMessage: "unauthorized" })
+    });
+    assert.equal(signedOutEn.status, "missing");
+    assert.match(signedOutEn.errorMessage || "", /not signed in/i);
+  } finally {
+    fs.rmSync(tempDir, { recursive: true, force: true });
+  }
+});
