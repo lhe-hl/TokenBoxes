@@ -11,6 +11,7 @@ use std::path::PathBuf;
 
 use serde_json::{Map, Value};
 
+use crate::core::i18n::Locale;
 use crate::core::ledger::{
     load_ledger, resolve_home_dir, resolve_ledger_path, save_ledger_atomic,
     store_file_source_ledger, store_sqlite_source_ledger, take_file_source_ledger,
@@ -186,8 +187,8 @@ pub fn earliest_day_across(products: &[ProductReport], fallback_day: &str) -> St
     earliest.unwrap_or(fallback_day).to_string()
 }
 
-/// Run the full 6-source incremental usage scan with explicit `ScanOptions`.
-pub fn run_scan_with(options: &ScanOptions) -> UsageReport {
+/// Run the full 6-source incremental usage scan with explicit `ScanOptions` and `Locale`.
+pub fn run_scan_with_locale(options: &ScanOptions, locale: Locale) -> UsageReport {
     let (range_end, range_end_ms) = today_range_end();
     let mut ledger = load_ledger(&options.ledger_path);
 
@@ -214,7 +215,14 @@ pub fn run_scan_with(options: &ScanOptions) -> UsageReport {
             rayon::join(
                 || {
                     rayon::join(
-                        || zcode::scan_zcode(&mut zcode_ledger, options, range_end_ms),
+                        || {
+                            zcode::scan_zcode_with_locale(
+                                &mut zcode_ledger,
+                                options,
+                                range_end_ms,
+                                locale,
+                            )
+                        },
                         || dsh::scan_dsh(&mut dsh_ledger, options, &range_end),
                     )
                 },
@@ -249,7 +257,17 @@ pub fn run_scan_with(options: &ScanOptions) -> UsageReport {
     }
 }
 
-/// Run the full 6-source usage scan using default environment paths.
+/// Run the full 6-source incremental usage scan with explicit `ScanOptions` (defaults to Chinese).
+pub fn run_scan_with(options: &ScanOptions) -> UsageReport {
+    run_scan_with_locale(options, Locale::Zh)
+}
+
+/// Run the full 6-source usage scan using default environment paths and an explicit `Locale`.
+pub fn run_scan_locale(locale: Locale) -> UsageReport {
+    run_scan_with_locale(&ScanOptions::from_env(), locale)
+}
+
+/// Run the full 6-source usage scan using default environment paths (defaults to Chinese).
 pub fn run_scan() -> UsageReport {
     run_scan_with(&ScanOptions::from_env())
 }
@@ -285,5 +303,27 @@ mod tests {
         };
         assert_eq!(earliest_day_across(&[p1, p2], "2026-12-09"), "2026-05-13");
         assert_eq!(earliest_day_across(&[], "2026-12-09"), "2026-12-09");
+    }
+
+    #[test]
+    fn corrupt_zcode_db_error_is_localized_in_english() {
+        let tmp = tempfile::tempdir().expect("tempdir");
+        let home = tmp.path().join("home");
+        let ledger = tmp.path().join("data").join("usage-ledger.json");
+        let zcode_dir = home.join(".zcode").join("cli").join("db");
+        std::fs::create_dir_all(&zcode_dir).expect("mkdir");
+        std::fs::write(zcode_dir.join("db.sqlite"), b"not a valid sqlite database").expect("write");
+
+        let report_en = run_scan_with_locale(&ScanOptions::for_home(home, ledger), Locale::En);
+        let zcode = report_en
+            .products
+            .iter()
+            .find(|p| p.id == "zcode")
+            .expect("zcode product");
+        assert_eq!(zcode.status, ProductStatus::Error);
+        assert_eq!(
+            zcode.error_message.as_deref(),
+            Some("Failed to read local Zcode database")
+        );
     }
 }

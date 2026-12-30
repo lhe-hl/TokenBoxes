@@ -122,11 +122,20 @@ pub struct QuotaQueryOptions {
     pub force: bool,
     #[serde(default)]
     pub cache_only: bool,
+    #[serde(default)]
+    pub locale: Option<String>,
 }
 
 impl QuotaQueryOptions {
     pub fn normalized_source(&self) -> QuotaSourceFilter {
         QuotaSourceFilter::from_raw(self.source.as_deref())
+    }
+
+    pub fn resolved_locale(
+        &self,
+        fallback: crate::core::i18n::Locale,
+    ) -> crate::core::i18n::Locale {
+        crate::core::i18n::Locale::from_raw_or(self.locale.as_deref(), fallback)
     }
 }
 

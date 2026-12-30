@@ -5,6 +5,7 @@ use std::sync::{Mutex as StdMutex, OnceLock};
 
 use serde::{Deserialize, Serialize};
 
+use crate::core::i18n::{append_cached_suffix, localize_source_quota, Locale};
 use crate::core::ledger::{resolve_data_dir_with, resolve_home_dir, write_atomic_bytes};
 use crate::core::quota::types::{QuotaBatchResponse, QuotaStatus, SourceQuota};
 use crate::core::time_util::{now_iso_utc, parse_timestamp_str};
@@ -130,27 +131,37 @@ pub fn is_cache_fresh(entry: Option<&SourceQuota>, ttl_ms: i64, now_ms: i64) -> 
     now_ms.saturating_sub(fetched_ms) < ttl_ms
 }
 
-pub fn fallback_with_cache(
+pub fn fallback_with_cache_locale(
     cached_entry: Option<&SourceQuota>,
     error_message: Option<&str>,
+    locale: Locale,
 ) -> Option<SourceQuota> {
     let entry = cached_entry?;
     if entry.status != QuotaStatus::Ready {
         return None;
     }
     let mut cloned = entry.clone();
+    localize_source_quota(&mut cloned, locale);
     cloned.cached = true;
     cloned.error_message = error_message
         .filter(|msg| !msg.is_empty())
-        .map(|msg| format!("{msg}，当前展示上次缓存"));
+        .map(|msg| append_cached_suffix(msg, locale));
     Some(cloned)
 }
 
-pub fn read_cached_quotas_at(cache_path: &Path) -> QuotaBatchResponse {
+pub fn fallback_with_cache(
+    cached_entry: Option<&SourceQuota>,
+    error_message: Option<&str>,
+) -> Option<SourceQuota> {
+    fallback_with_cache_locale(cached_entry, error_message, Locale::Zh)
+}
+
+pub fn read_cached_quotas_at_with_locale(cache_path: &Path, locale: Locale) -> QuotaBatchResponse {
     let cache = load_quota_cache(cache_path);
     let mut sources = BTreeMap::new();
     for id in ["codex", "antigravity"] {
         if let Some(mut entry) = cache.sources.get(id).cloned() {
+            localize_source_quota(&mut entry, locale);
             entry.cached = true;
             sources.insert(id.to_string(), entry);
         }
@@ -159,6 +170,10 @@ pub fn read_cached_quotas_at(cache_path: &Path) -> QuotaBatchResponse {
         updated_at: cache.updated_at,
         sources,
     }
+}
+
+pub fn read_cached_quotas_at(cache_path: &Path) -> QuotaBatchResponse {
+    read_cached_quotas_at_with_locale(cache_path, Locale::Zh)
 }
 
 #[cfg(test)]

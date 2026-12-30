@@ -24,8 +24,23 @@
         invoke("widget_set_theme", { theme }).catch(() => {});
       }
     },
-    getWeek() {
-      return invoke("widget_week");
+    getLocale() {
+      return invoke("widget_get_locale");
+    },
+    setLocale(locale) {
+      if (typeof locale === "string" && locale.trim()) {
+        return invoke("widget_set_locale", { locale: locale.trim() });
+      }
+      return Promise.resolve(null);
+    },
+    getWeek(options) {
+      const locale =
+        typeof options === "string"
+          ? options
+          : options && typeof options === "object" && typeof options.locale === "string"
+            ? options.locale
+            : null;
+      return invoke("widget_week", { locale });
     },
     getQuota(options) {
       return invoke("widget_quota", { options: options ?? null });

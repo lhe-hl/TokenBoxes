@@ -237,6 +237,7 @@ fn build_rust_config(
         now_ms: None,
         codex_timeout_ms: 12_000,
         agy_timeout_ms: 28_000,
+        locale: tokenboxes_lib::core::i18n::Locale::Zh,
     }
 }
 
@@ -269,6 +270,7 @@ async fn rust_and_node_quota_live_and_cache_interop_match_exactly() {
                 source: Some("all".to_string()),
                 force: true,
                 cache_only: false,
+                locale: None,
             },
             &rust_cfg,
         )
@@ -287,6 +289,7 @@ async fn rust_and_node_quota_live_and_cache_interop_match_exactly() {
                     source: Some("all".to_string()),
                     force: false,
                     cache_only: true,
+                    locale: None,
                 },
                 &build_rust_config(&home, &node_data, None, None, &[]),
             )
@@ -350,6 +353,7 @@ async fn rust_and_node_quota_api_key_signed_out_and_auth_error_match() {
                         source: Some(source.to_string()),
                         force: true,
                         cache_only: false,
+                        locale: None,
                     },
                     &rust_cfg,
                 )
@@ -388,6 +392,7 @@ async fn hanging_cli_subprocesses_are_killed_promptly_on_timeout_and_deduped() {
         source: Some("all".to_string()),
         force: true,
         cache_only: false,
+        locale: None,
     };
 
     let started = Instant::now();

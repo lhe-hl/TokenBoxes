@@ -4,13 +4,13 @@ use std::time::Duration;
 use rusqlite::types::ValueRef;
 use rusqlite::{Connection, OpenFlags};
 
+use crate::core::i18n::{zcode_read_error, Locale};
 use crate::core::ledger::{add_day_model, has_day_data, sync_sqlite_source, SqliteSourceLedger};
 use crate::core::time_util::{local_day, local_hour};
 use crate::core::types::{DayModels, ProductStatus};
 use crate::core::usage::{publish_product, split_inclusive_input, ScanOptions, SourceScanResult};
 
 pub const ZCODE_PARSER_VERSION: u32 = 2;
-const ZCODE_READ_ERROR_MSG: &str = "Zcode 本地数据库读取失败";
 
 fn sql_value_u64(val: ValueRef<'_>) -> u64 {
     match val {
@@ -123,10 +123,11 @@ fn read_zcode_days(db_file: &Path, range_end_ms: i64) -> Result<DayModels, Strin
     Ok(days)
 }
 
-pub fn scan_zcode(
+pub fn scan_zcode_with_locale(
     source_ledger: &mut SqliteSourceLedger,
     options: &ScanOptions,
     range_end_ms: i64,
+    locale: Locale,
 ) -> SourceScanResult {
     let file = options
         .home
@@ -148,7 +149,7 @@ pub fn scan_zcode(
         ProductStatus::Missing
     };
 
-    let error_message = synced.error.map(|_| ZCODE_READ_ERROR_MSG.to_string());
+    let error_message = synced.error.map(|_| zcode_read_error(locale).to_string());
 
     SourceScanResult {
         changed: synced.changed,
@@ -161,4 +162,12 @@ pub fn scan_zcode(
             synced.days,
         ),
     }
+}
+
+pub fn scan_zcode(
+    source_ledger: &mut SqliteSourceLedger,
+    options: &ScanOptions,
+    range_end_ms: i64,
+) -> SourceScanResult {
+    scan_zcode_with_locale(source_ledger, options, range_end_ms, Locale::Zh)
 }
