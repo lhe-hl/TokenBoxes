@@ -10,15 +10,24 @@ app.setAppUserModelId("local.tokenboxes.widget");
 // window compositing or the prism loading animation.
 let scanWorker = null;
 let scanRequestId = 0;
-let inFlightScan = null;
+let currentLanguage = "zh-CN";
+const inFlightScans = new Map();
 const pendingScans = new Map();
+
+function normalizeLanguage(raw) {
+  if (typeof raw === "string") {
+    const trimmed = raw.trim().toLowerCase();
+    if (trimmed === "en" || trimmed.startsWith("en-")) return "en";
+  }
+  return "zh-CN";
+}
 
 function rejectPendingScans(error) {
   for (const { reject } of pendingScans.values()) {
     reject(error);
   }
   pendingScans.clear();
-  inFlightScan = null;
+  inFlightScans.clear();
 }
 
 function getScanWorker() {
@@ -48,25 +57,27 @@ function getScanWorker() {
   return worker;
 }
 
-function runScanInWorker() {
-  if (inFlightScan) return inFlightScan;
+function runScanInWorker(rawOptions) {
+  const lang = normalizeLanguage(rawOptions?.lang ?? currentLanguage);
+  const existing = inFlightScans.get(lang);
+  if (existing) return existing;
   const id = (scanRequestId += 1);
   const promise = new Promise((resolve, reject) => {
     pendingScans.set(id, { resolve, reject });
     try {
-      getScanWorker().postMessage({ id });
+      getScanWorker().postMessage({ id, lang });
     } catch (error) {
       pendingScans.delete(id);
       reject(error);
     }
   }).finally(() => {
-    if (inFlightScan === promise) inFlightScan = null;
+    if (inFlightScans.get(lang) === promise) inFlightScans.delete(lang);
   });
-  inFlightScan = promise;
+  inFlightScans.set(lang, promise);
   return promise;
 }
 
-ipcMain.handle("widget:week", () => runScanInWorker());
+ipcMain.handle("widget:week", (_event, rawOptions) => runScanInWorker(rawOptions));
 
 let quotaModulePromise = null;
 const inFlightQuotas = new Map();
@@ -92,7 +103,8 @@ function normalizeQuotaOptions(options) {
   return {
     source,
     force: Boolean(options?.force),
-    cacheOnly: Boolean(options?.cacheOnly)
+    cacheOnly: Boolean(options?.cacheOnly),
+    lang: normalizeLanguage(options?.lang ?? currentLanguage)
   };
 }
 
@@ -102,7 +114,7 @@ ipcMain.handle("widget:quota", async (_event, rawOptions) => {
   if (options.cacheOnly) {
     return mod.fetchQuota(options);
   }
-  const dedupKey = `${options.source}:${options.force ? "force" : "auto"}`;
+  const dedupKey = `${options.source}:${options.force ? "force" : "auto"}:${options.lang}`;
   const existing = inFlightQuotas.get(dedupKey);
   if (existing) return existing;
   const promise = Promise.resolve(mod.fetchQuota(options)).finally(() => {
@@ -162,6 +174,9 @@ app.whenReady().then(() => {
   });
   ipcMain.on("widget:set-theme", (_event, theme) => {
     nativeTheme.themeSource = theme === "dark" ? "dark" : "light";
+  });
+  ipcMain.on("widget:set-language", (_event, lang) => {
+    currentLanguage = normalizeLanguage(lang);
   });
   createWindow();
 

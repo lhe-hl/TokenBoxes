@@ -7,8 +7,9 @@ if (!parentPort) {
 
 parentPort.on("message", async (message) => {
   const id = message?.id;
+  const lang = message?.lang;
   try {
-    const data = await runScan();
+    const data = await runScan({ lang });
     parentPort.postMessage({ id, ok: true, data });
   } catch (error) {
     parentPort.postMessage({

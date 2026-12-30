@@ -597,6 +597,10 @@ body.is-booting #app .side-stats {
   -webkit-app-region: no-drag;
 }
 
+.card.has-open-topbar-popover .topbar {
+  z-index: 30;
+}
+
 .toolbar-slot {
   position: relative;
   z-index: 18;
@@ -604,16 +608,20 @@ body.is-booting #app .side-stats {
   flex-shrink: 0;
 }
 
-.card.has-open-popover .toolbar-slot {
+.card.has-open-toolbar-popover .toolbar-slot {
   z-index: 28;
 }
 
 .popover-backdrop {
   position: fixed;
   inset: 0;
-  z-index: 15;
+  z-index: 25;
   background: transparent;
   -webkit-app-region: no-drag;
+}
+
+.popover-backdrop[hidden] {
+  display: none;
 }
 
 .title-row {
@@ -671,6 +679,57 @@ body.is-booting #app .side-stats {
   stroke-width: 1.85;
   stroke-linecap: round;
   stroke-linejoin: round;
+}
+
+.lang-wrap {
+  position: relative;
+}
+
+.lang-trigger {
+  width: auto;
+  height: 30px;
+  padding: 0 9px 0 10px;
+  gap: 5px;
+  font-size: 12px;
+  font-weight: 560;
+  color: var(--text-secondary);
+}
+
+.lang-trigger.is-open {
+  background: var(--pill-bg-hover);
+  color: var(--text-primary);
+  box-shadow: var(--pill-shadow-open);
+}
+
+.lang-trigger .icon-globe {
+  width: 14px;
+  height: 14px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+  flex-shrink: 0;
+}
+
+.lang-trigger .icon-chevron {
+  width: 12px;
+  height: 12px;
+}
+
+.lang-trigger.is-open .icon-chevron {
+  transform: rotate(180deg);
+  color: var(--text-primary);
+}
+
+.lang-short {
+  line-height: 1;
+  letter-spacing: 0.01em;
+}
+
+.lang-menu {
+  right: 0;
+  min-width: 148px;
 }
 
 .heading {

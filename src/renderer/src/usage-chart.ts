@@ -1,4 +1,5 @@
 import * as echarts from "echarts/dist/echarts.esm.min.js";
+import { getLocale, t } from "./i18n";
 import type { ModelShareSpec, ModelTrendSpec } from "./model-charts";
 import { formatExact, formatWan } from "./tokens";
 
@@ -139,7 +140,8 @@ function chartOption(spec: UsageChartSpec, host: HTMLElement) {
 }
 
 function squareCell(host: HTMLElement): number {
-  const width = Math.max(host.clientWidth - 48, HEATMAP_COLUMNS);
+  const pad = getLocale() === "en" ? 54 : 48;
+  const width = Math.max(host.clientWidth - pad, HEATMAP_COLUMNS);
   return Math.max(8, Math.floor(width / HEATMAP_COLUMNS));
 }
 
@@ -242,7 +244,7 @@ function modelTrendOption(spec: ModelTrendSpec, hiddenIds: ReadonlySet<string>) 
           .sort((left, right) => right.value - left.value);
 
         if (entries.length === 0) {
-          return `<div style="font-size:12px;"><strong>${header}</strong><div style="opacity:0.7;margin-top:4px;">无用量</div></div>`;
+          return `<div style="font-size:12px;"><strong>${header}</strong><div style="opacity:0.7;margin-top:4px;">${escapeHtml(t().board.noUsage)}</div></div>`;
         }
 
         const shown = entries.slice(0, MAX_TOOLTIP_MODELS);
@@ -252,7 +254,7 @@ function modelTrendOption(spec: ModelTrendSpec, hiddenIds: ReadonlySet<string>) 
         });
         if (entries.length > MAX_TOOLTIP_MODELS) {
           rows.push(
-            `<div style="margin-top:4px;opacity:0.7;font-size:11px;">+ 其余 ${entries.length - MAX_TOOLTIP_MODELS} 个模型</div>`
+            `<div style="margin-top:4px;opacity:0.7;font-size:11px;">${escapeHtml(t().board.moreModels(entries.length - MAX_TOOLTIP_MODELS))}</div>`
           );
         }
         return `<div style="font-size:12px;"><strong>${header}</strong>${rows.join("")}</div>`;
@@ -351,6 +353,8 @@ function heatmapOption(
     const level = point[1] === 0 ? 0 : 1 + quartiles.filter(cutoff => point[1] > cutoff).length;
     return { value: point, itemStyle: { color: colors[level] } };
   });
+  const locale = getLocale();
+  const catalog = t(locale);
   return {
     animation: false,
     backgroundColor: "transparent",
@@ -359,19 +363,19 @@ function heatmapOption(
       formatter: (item: { value?: [string, number] }) => {
         const value = item.value;
         if (!value) return "";
-        return `${value[0]}<br/>${formatExact(value[1])} Tokens`;
+        return `${value[0]}<br/>${formatExact(value[1], locale)} Tokens`;
       }
     },
     calendar: {
       range: [spec.start, spec.end],
       cellSize: [cell, cell],
       top: 28,
-      left: 36,
+      left: locale === "en" ? 42 : 36,
       splitLine: { show: false },
       itemStyle: { color: "transparent", borderWidth: 0 },
       yearLabel: { show: false },
-      dayLabel: { color: text, fontSize: 11, firstDay: 0, nameMap: ["日", "一", "二", "三", "四", "五", "六"] },
-      monthLabel: { color: text, fontSize: 11, nameMap: "ZH" }
+      dayLabel: { color: text, fontSize: 11, firstDay: 0, nameMap: [...catalog.toolbar.weekdaysShort] },
+      monthLabel: { color: text, fontSize: 11, nameMap: catalog.board.heatmapMonthNameMap }
     },
     series: [
       {
