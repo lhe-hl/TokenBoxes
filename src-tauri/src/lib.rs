@@ -387,7 +387,7 @@ fn widget_start_dragging(window: WebviewWindow) {
 
 #[tauri::command]
 fn widget_get_locale(state: State<'_, AppState>) -> String {
-    state.current_locale().as_bcp47().to_string()
+    state.current_locale().as_lang_tag().to_string()
 }
 
 #[tauri::command]
@@ -408,7 +408,7 @@ async fn widget_set_locale(state: State<'_, AppState>, locale: String) -> Result
         .await;
     }
 
-    Ok(resolved.as_bcp47().to_string())
+    Ok(resolved.as_lang_tag().to_string())
 }
 
 #[tauri::command]

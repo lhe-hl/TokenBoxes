@@ -1392,8 +1392,8 @@ mod tests {
         )
         .expect("en parse");
         assert_eq!(parsed.groups[0].name, "Codex Quota");
-        assert_eq!(parsed.groups[0].buckets[0].label, "5-hour window");
-        assert_eq!(parsed.groups[0].buckets[1].label, "7-day weekly window");
+        assert_eq!(parsed.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(parsed.groups[0].buckets[1].label, "7-Day Window");
 
         // Seed cache in Chinese, read fresh cache hit in English.
         let zh_live = fetch_codex_quota_with_live(
@@ -1438,7 +1438,7 @@ mod tests {
         .await;
         assert!(en_hit.cached);
         assert_eq!(en_hit.groups[0].name, "Codex Quota");
-        assert_eq!(en_hit.groups[0].buckets[0].label, "5-hour window");
+        assert_eq!(en_hit.groups[0].buckets[0].label, "5-Hour Window");
 
         // Snapshot fallback in English.
         let snap_cache = dir.path().join("snap-cache.json");
@@ -1464,10 +1464,10 @@ mod tests {
         .await;
         assert_eq!(snap_en.origin, QuotaOrigin::Snapshot);
         assert_eq!(snap_en.groups[0].name, "Codex Quota");
-        assert_eq!(snap_en.groups[0].buckets[0].label, "5-hour window");
-        assert_eq!(snap_en.groups[0].buckets[1].label, "7-day weekly window");
+        assert_eq!(snap_en.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(snap_en.groups[0].buckets[1].label, "7-Day Window");
         let snap_msg = snap_en.error_message.as_deref().unwrap_or("");
-        assert!(snap_msg.contains("local session snapshot"));
+        assert!(snap_msg.contains("(fell back to local session snapshot)"));
         assert!(!has_han(snap_msg));
 
         // API Key mode in English.

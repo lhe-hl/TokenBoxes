@@ -49,6 +49,14 @@ impl Locale {
         }
     }
 
+    /// Return the exact `LocaleMode` tag used by the frontend (`"zh-CN"` | `"en"`).
+    pub fn as_lang_tag(self) -> &'static str {
+        match self {
+            Self::Zh => "zh-CN",
+            Self::En => "en",
+        }
+    }
+
     pub fn to_u8(self) -> u8 {
         match self {
             Self::Zh => 0,
@@ -142,35 +150,21 @@ pub fn usage_scan_task_failed(locale: Locale, err: &dyn std::fmt::Display) -> St
 // ---------------------------------------------------------------------------
 
 const CACHED_SUFFIX_ZH: &str = "，当前展示上次缓存";
-const CACHED_SUFFIX_EN: &str = ", showing cached data";
-const CACHED_SUFFIX_EN_SENTENCE: &str = " Showing cached data.";
+const CACHED_SUFFIX_EN: &str = " (showing last cached result)";
 
 const SNAPSHOT_SUFFIX_ZH: &str = "，已回退本地会话快照";
-const SNAPSHOT_SUFFIX_EN: &str = ", falling back to local session snapshot";
-const SNAPSHOT_SUFFIX_EN_SENTENCE: &str = " Falling back to local session snapshot.";
-
-fn strip_isolated_trailing_period(msg: &str) -> &str {
-    match msg.strip_suffix('.') {
-        Some(rest) if !rest.ends_with('.') => rest,
-        _ => msg,
-    }
-}
+const SNAPSHOT_SUFFIX_EN: &str = " (fell back to local session snapshot)";
 
 pub fn append_cached_suffix(msg: &str, locale: Locale) -> String {
     match locale {
-        Locale::Zh => format!("{}{CACHED_SUFFIX_ZH}", strip_isolated_trailing_period(msg)),
-        Locale::En if msg.ends_with('.') => format!("{msg}{CACHED_SUFFIX_EN_SENTENCE}"),
+        Locale::Zh => format!("{msg}{CACHED_SUFFIX_ZH}"),
         Locale::En => format!("{msg}{CACHED_SUFFIX_EN}"),
     }
 }
 
 pub fn append_snapshot_suffix(msg: &str, locale: Locale) -> String {
     match locale {
-        Locale::Zh => format!(
-            "{}{SNAPSHOT_SUFFIX_ZH}",
-            strip_isolated_trailing_period(msg)
-        ),
-        Locale::En if msg.ends_with('.') => format!("{msg}{SNAPSHOT_SUFFIX_EN_SENTENCE}"),
+        Locale::Zh => format!("{msg}{SNAPSHOT_SUFFIX_ZH}"),
         Locale::En => format!("{msg}{SNAPSHOT_SUFFIX_EN}"),
     }
 }
@@ -178,7 +172,7 @@ pub fn append_snapshot_suffix(msg: &str, locale: Locale) -> String {
 pub fn quota_window_generic_label(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "配额窗口",
-        Locale::En => "Quota window",
+        Locale::En => "Quota Window",
     }
 }
 
@@ -192,53 +186,53 @@ pub fn codex_default_group_name(locale: Locale) -> &'static str {
 pub fn codex_five_hour_label(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "5 小时窗口",
-        Locale::En => "5-hour window",
+        Locale::En => "5-Hour Window",
     }
 }
 
 pub fn codex_weekly_label(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "7 天周窗口",
-        Locale::En => "7-day weekly window",
+        Locale::En => "7-Day Window",
     }
 }
 
 pub fn codex_days_label(days: u64, locale: Locale) -> String {
     match locale {
         Locale::Zh => format!("{days} 天窗口"),
-        Locale::En => format!("{days}-day window"),
+        Locale::En => format!("{days}-Day Window"),
     }
 }
 
 pub fn codex_hours_label(hours: u64, locale: Locale) -> String {
     match locale {
         Locale::Zh => format!("{hours} 小时窗口"),
-        Locale::En => format!("{hours}-hour window"),
+        Locale::En => format!("{hours}-Hour Window"),
     }
 }
 
 pub fn codex_minutes_label_int(minutes: u64, locale: Locale) -> String {
     match locale {
         Locale::Zh => format!("{minutes} 分钟窗口"),
-        Locale::En => format!("{minutes}-minute window"),
+        Locale::En => format!("{minutes}-Min Window"),
     }
 }
 
 pub fn codex_minutes_label_f64(minutes: f64, locale: Locale) -> String {
     match locale {
         Locale::Zh => format!("{minutes} 分钟窗口"),
-        Locale::En => format!("{minutes}-minute window"),
+        Locale::En => format!("{minutes}-Min Window"),
     }
 }
 
 pub fn codex_fallback_window_label(fallback_kind: &str, locale: Locale) -> &'static str {
     match (fallback_kind, locale) {
         ("primary", Locale::Zh) => "短周期窗口",
-        ("primary", Locale::En) => "Short window",
+        ("primary", Locale::En) => "Short Window",
         ("secondary", Locale::Zh) => "长周期窗口",
-        ("secondary", Locale::En) => "Long window",
+        ("secondary", Locale::En) => "Long Window",
         (_, Locale::Zh) => "配额窗口",
-        (_, Locale::En) => "Quota window",
+        (_, Locale::En) => "Quota Window",
     }
 }
 
@@ -252,9 +246,9 @@ pub fn agy_default_group_name(locale: Locale) -> &'static str {
 pub fn agy_window_label(window_name: &str, locale: Locale) -> Option<&'static str> {
     match (window_name, locale) {
         ("5h", Locale::Zh) => Some("5 小时窗口"),
-        ("5h", Locale::En) => Some("5-hour window"),
+        ("5h", Locale::En) => Some("5-Hour Window"),
         ("weekly", Locale::Zh) => Some("每周窗口"),
-        ("weekly", Locale::En) => Some("Weekly window"),
+        ("weekly", Locale::En) => Some("Weekly Window"),
         _ => None,
     }
 }
@@ -287,14 +281,14 @@ pub fn codex_no_quota_returned(locale: Locale) -> &'static str {
 pub fn codex_init_failed(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Codex 初始化失败",
-        Locale::En => "Codex initialization failed",
+        Locale::En => "Failed to initialize Codex",
     }
 }
 
 pub fn codex_channel_closed(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Codex 通信通道已断开",
-        Locale::En => "Codex communication channel closed",
+        Locale::En => "Codex communication channel closed unexpectedly",
     }
 }
 
@@ -343,14 +337,16 @@ pub fn codex_no_subscription_quota(locale: Locale) -> &'static str {
 pub fn codex_live_query_failed(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Codex 实时配额查询失败",
-        Locale::En => "Failed to fetch live Codex quota",
+        Locale::En => "Codex live quota query failed",
     }
 }
 
 pub fn codex_api_key_mode(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口",
-        Locale::En => "API Key pay-as-you-go mode has no 5-hour / weekly subscription quota window",
+        Locale::En => {
+            "API Key pay-as-you-go mode has no 5-hour or weekly subscription quota windows"
+        }
     }
 }
 
@@ -364,21 +360,21 @@ pub fn codex_signed_out_short(locale: Locale) -> &'static str {
 pub fn codex_signed_out_hint(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额",
-        Locale::En => "Codex is not signed in to a ChatGPT account. Sign in to view live quota.",
+        Locale::En => "Codex is not signed in to ChatGPT. Sign in to view live quotas.",
     }
 }
 
 pub fn codex_quota_unreadable(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "未读取到 Codex 账户配额",
-        Locale::En => "Could not read Codex account quota",
+        Locale::En => "Unable to read Codex account quota",
     }
 }
 
 pub fn codex_missing_client_and_logs(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "未检测到 Codex 客户端或本地记录",
-        Locale::En => "Codex client or local logs not detected",
+        Locale::En => "Codex client or local records not detected",
     }
 }
 
@@ -396,35 +392,28 @@ pub fn agy_invalid_format(locale: Locale) -> &'static str {
 pub fn agy_not_logged_in(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Antigravity CLI 未登录或登录已过期，请先运行 agy login",
-        Locale::En => "Antigravity CLI is not signed in or login expired. Run agy login first.",
-    }
-}
-
-pub fn agy_session_expired(locale: Locale) -> &'static str {
-    match locale {
-        Locale::Zh => "Antigravity CLI 未登录或会话已过期，请先运行 agy login",
-        Locale::En => "Antigravity CLI is not signed in or session expired. Run agy login first.",
+        Locale::En => "Antigravity CLI is not signed in or session expired. Run `agy login` first.",
     }
 }
 
 pub fn agy_query_failed(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Antigravity 配额查询失败",
-        Locale::En => "Failed to fetch Antigravity quota",
+        Locale::En => "Failed to query Antigravity quota",
     }
 }
 
 pub fn agy_no_buckets(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "当前 Antigravity 账号未返回可展示的分段配额",
-        Locale::En => "Current Antigravity account returned no quota buckets to display",
+        Locale::En => "Current Antigravity account returned no displayable quota buckets",
     }
 }
 
 pub fn agy_query_failed_check_network(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "Antigravity 配额查询失败，请确认网络和登录状态",
-        Locale::En => "Failed to fetch Antigravity quota. Check your network and sign-in status.",
+        Locale::En => "Antigravity quota query failed. Check your network and sign-in status.",
     }
 }
 
@@ -452,9 +441,7 @@ pub fn agy_cli_not_found(locale: Locale) -> &'static str {
 pub fn agy_cli_not_found_hint(locale: Locale) -> &'static str {
     match locale {
         Locale::Zh => "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额",
-        Locale::En => {
-            "agy CLI not detected. Install and sign in to Antigravity CLI to view live quota."
-        }
+        Locale::En => "agy CLI not detected. Install and sign in to view live quotas.",
     }
 }
 
@@ -471,8 +458,11 @@ const KNOWN_EXACT_MESSAGES: &[(&str, &str)] = &[
         "Codex 服务未返回配额信息",
         "Codex service returned no quota data",
     ),
-    ("Codex 初始化失败", "Codex initialization failed"),
-    ("Codex 通信通道已断开", "Codex communication channel closed"),
+    ("Codex 初始化失败", "Failed to initialize Codex"),
+    (
+        "Codex 通信通道已断开",
+        "Codex communication channel closed unexpectedly",
+    ),
     ("Codex 配额读取失败", "Failed to read Codex quota"),
     ("Codex 实时配额查询超时", "Codex live quota query timed out"),
     ("未检测到 Codex 可执行程序", "Codex executable not detected"),
@@ -480,10 +470,10 @@ const KNOWN_EXACT_MESSAGES: &[(&str, &str)] = &[
         "当前 Codex 账号未返回订阅配额",
         "Current Codex account returned no subscription quota",
     ),
-    ("Codex 实时配额查询失败", "Failed to fetch live Codex quota"),
+    ("Codex 实时配额查询失败", "Codex live quota query failed"),
     (
         "当前为 API Key 按量模式，无 5 小时 / 周订阅配额窗口",
-        "API Key pay-as-you-go mode has no 5-hour / weekly subscription quota window",
+        "API Key pay-as-you-go mode has no 5-hour or weekly subscription quota windows",
     ),
     (
         "Codex 当前尚未登录 ChatGPT 账号",
@@ -491,15 +481,15 @@ const KNOWN_EXACT_MESSAGES: &[(&str, &str)] = &[
     ),
     (
         "Codex 尚未登录 ChatGPT 账号，登录后可查看实时配额",
-        "Codex is not signed in to a ChatGPT account. Sign in to view live quota.",
+        "Codex is not signed in to ChatGPT. Sign in to view live quotas.",
     ),
     (
         "未读取到 Codex 账户配额",
-        "Could not read Codex account quota",
+        "Unable to read Codex account quota",
     ),
     (
         "未检测到 Codex 客户端或本地记录",
-        "Codex client or local logs not detected",
+        "Codex client or local records not detected",
     ),
     (
         "Antigravity CLI 返回格式异常",
@@ -507,23 +497,23 @@ const KNOWN_EXACT_MESSAGES: &[(&str, &str)] = &[
     ),
     (
         "Antigravity CLI 未登录或登录已过期，请先运行 agy login",
-        "Antigravity CLI is not signed in or login expired. Run agy login first.",
+        "Antigravity CLI is not signed in or session expired. Run `agy login` first.",
     ),
     (
         "Antigravity CLI 未登录或会话已过期，请先运行 agy login",
-        "Antigravity CLI is not signed in or session expired. Run agy login first.",
+        "Antigravity CLI is not signed in or session expired. Run `agy login` first.",
     ),
     (
         "Antigravity 配额查询失败",
-        "Failed to fetch Antigravity quota",
+        "Failed to query Antigravity quota",
     ),
     (
         "当前 Antigravity 账号未返回可展示的分段配额",
-        "Current Antigravity account returned no quota buckets to display",
+        "Current Antigravity account returned no displayable quota buckets",
     ),
     (
         "Antigravity 配额查询失败，请确认网络和登录状态",
-        "Failed to fetch Antigravity quota. Check your network and sign-in status.",
+        "Antigravity quota query failed. Check your network and sign-in status.",
     ),
     (
         "Antigravity 配额查询超时，请检查网络或代理设置",
@@ -536,7 +526,7 @@ const KNOWN_EXACT_MESSAGES: &[(&str, &str)] = &[
     ("未检测到 agy CLI", "agy CLI not detected"),
     (
         "未检测到 agy CLI，安装并登录 Antigravity CLI 后可查看实时配额",
-        "agy CLI not detected. Install and sign in to Antigravity CLI to view live quota.",
+        "agy CLI not detected. Install and sign in to view live quotas.",
     ),
     (
         "Zcode 本地数据库读取失败",
@@ -582,15 +572,15 @@ fn localize_dynamic_prefix(base: &str, locale: Locale) -> Option<String> {
 }
 
 pub fn localize_known_message(msg: &str, locale: Locale) -> String {
+    let msg = msg.trim();
+    if msg.is_empty() {
+        return String::new();
+    }
     let (base, suffix_kind) = if let Some(stripped) = msg.strip_suffix(CACHED_SUFFIX_ZH) {
-        (stripped, Some(1u8))
-    } else if let Some(stripped) = msg.strip_suffix(CACHED_SUFFIX_EN_SENTENCE) {
         (stripped, Some(1u8))
     } else if let Some(stripped) = msg.strip_suffix(CACHED_SUFFIX_EN) {
         (stripped, Some(1u8))
     } else if let Some(stripped) = msg.strip_suffix(SNAPSHOT_SUFFIX_ZH) {
-        (stripped, Some(2u8))
-    } else if let Some(stripped) = msg.strip_suffix(SNAPSHOT_SUFFIX_EN_SENTENCE) {
         (stripped, Some(2u8))
     } else if let Some(stripped) = msg.strip_suffix(SNAPSHOT_SUFFIX_EN) {
         (stripped, Some(2u8))
@@ -620,76 +610,85 @@ pub fn localize_known_message(msg: &str, locale: Locale) -> String {
     }
 }
 
-fn localize_bucket_label(source_id: &str, bucket: &mut QuotaBucket, locale: Locale) {
-    let cur = bucket.label.as_str();
-    match cur {
-        "5 小时窗口" | "5-hour window" => {
+fn localize_bucket_label(bucket: &mut QuotaBucket, locale: Locale) {
+    use crate::core::quota::types::QuotaWindow;
+
+    let raw = bucket.label.trim();
+    if let Some(m) = bucket.window_minutes.filter(|&mins| mins > 0) {
+        if m == 300 {
             bucket.label = codex_five_hour_label(locale).to_string();
             return;
         }
-        "7 天周窗口" | "7-day weekly window" => {
+        if m == 10_080 {
+            if raw == "每周窗口" || raw == "Weekly Window" {
+                if let Some(lbl) = agy_window_label("weekly", locale) {
+                    bucket.label = lbl.to_string();
+                }
+            } else {
+                bucket.label = codex_weekly_label(locale).to_string();
+            }
+            return;
+        }
+        if m.is_multiple_of(1440) {
+            bucket.label = codex_days_label(m / 1440, locale);
+            return;
+        }
+        if m.is_multiple_of(60) {
+            bucket.label = codex_hours_label(m / 60, locale);
+            return;
+        }
+        bucket.label = codex_minutes_label_int(m, locale);
+        return;
+    }
+
+    match raw {
+        "短周期窗口" | "Short Window" => {
+            bucket.label = codex_fallback_window_label("primary", locale).to_string();
+            return;
+        }
+        "长周期窗口" | "Long Window" => {
+            bucket.label = codex_fallback_window_label("secondary", locale).to_string();
+            return;
+        }
+        "7 天周窗口" | "7-Day Window" => {
             bucket.label = codex_weekly_label(locale).to_string();
             return;
         }
-        "每周窗口" | "Weekly window" => {
+        "每周窗口" | "Weekly Window" => {
             if let Some(lbl) = agy_window_label("weekly", locale) {
                 bucket.label = lbl.to_string();
             }
             return;
         }
-        "短周期窗口" | "Short window" => {
-            bucket.label = codex_fallback_window_label("primary", locale).to_string();
-            return;
-        }
-        "长周期窗口" | "Long window" => {
-            bucket.label = codex_fallback_window_label("secondary", locale).to_string();
-            return;
-        }
-        "配额窗口" | "Quota window" => {
-            bucket.label = quota_window_generic_label(locale).to_string();
+        "5 小时窗口" | "5-Hour Window" => {
+            bucket.label = codex_five_hour_label(locale).to_string();
             return;
         }
         _ => {}
     }
 
-    if source_id != "codex" {
-        return;
+    match bucket.window {
+        QuotaWindow::FiveHour => {
+            bucket.label = codex_five_hour_label(locale).to_string();
+            return;
+        }
+        QuotaWindow::Weekly => {
+            if let Some(lbl) = agy_window_label("weekly", locale) {
+                bucket.label = lbl.to_string();
+            }
+            return;
+        }
+        QuotaWindow::Other => {}
     }
 
-    if let Some(n) = cur
-        .strip_suffix(" 天窗口")
-        .or_else(|| cur.strip_suffix("-day window"))
-        .and_then(|s| s.parse::<u64>().ok())
-    {
-        bucket.label = codex_days_label(n, locale);
-        return;
-    }
-    if let Some(n) = cur
-        .strip_suffix(" 小时窗口")
-        .or_else(|| cur.strip_suffix("-hour window"))
-        .and_then(|s| s.parse::<u64>().ok())
-    {
-        bucket.label = codex_hours_label(n, locale);
-        return;
-    }
-    if let Some(raw_min) = cur
-        .strip_suffix(" 分钟窗口")
-        .or_else(|| cur.strip_suffix("-minute window"))
-    {
-        if let Ok(n) = raw_min.parse::<u64>() {
-            bucket.label = codex_minutes_label_int(n, locale);
-        } else if let Ok(f) = raw_min.parse::<f64>() {
-            if f.is_finite() {
-                bucket.label = codex_minutes_label_f64(f, locale);
-            }
-        }
+    if raw.is_empty() || raw == "配额窗口" || raw == "Quota Window" {
+        bucket.label = quota_window_generic_label(locale).to_string();
     }
 }
 
 /// Re-localize known generated labels, default group names, and built-in messages in a `SourceQuota`
 /// so language switches take effect immediately even on entries loaded from `quota-cache.json`.
 pub fn localize_source_quota(quota: &mut SourceQuota, locale: Locale) {
-    let source_id = quota.id.clone();
     for group in &mut quota.groups {
         if group.name == "Codex 配额" || group.name == "Codex Quota" {
             group.name = codex_default_group_name(locale).to_string();
@@ -697,7 +696,7 @@ pub fn localize_source_quota(quota: &mut SourceQuota, locale: Locale) {
             group.name = agy_default_group_name(locale).to_string();
         }
         for bucket in &mut group.buckets {
-            localize_bucket_label(&source_id, bucket, locale);
+            localize_bucket_label(bucket, locale);
         }
     }
     if let Some(ref msg) = quota.error_message {
@@ -744,6 +743,8 @@ mod tests {
         assert_eq!(Locale::parse(None), None);
         assert_eq!(Locale::from_raw_or(Some("fr"), Locale::En), Locale::En);
         assert_eq!(Locale::from_raw_or(None, Locale::Zh), Locale::Zh);
+        assert_eq!(Locale::Zh.as_lang_tag(), "zh-CN");
+        assert_eq!(Locale::En.as_lang_tag(), "en");
     }
 
     #[test]
@@ -800,12 +801,12 @@ mod tests {
 
         localize_source_quota(&mut quota, Locale::En);
         assert_eq!(quota.groups[0].name, "Codex Quota");
-        assert_eq!(quota.groups[0].buckets[0].label, "5-hour window");
-        assert_eq!(quota.groups[0].buckets[1].label, "3-day window");
+        assert_eq!(quota.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(quota.groups[0].buckets[1].label, "3-Day Window");
         assert_eq!(quota.groups[0].buckets[2].label, "Custom Bucket");
         assert_eq!(
             quota.error_message.as_deref(),
-            Some("Codex live quota query timed out, falling back to local session snapshot")
+            Some("Codex live quota query timed out (fell back to local session snapshot)")
         );
 
         localize_source_quota(&mut quota, Locale::Zh);
@@ -837,26 +838,25 @@ mod tests {
                 "Antigravity 配额查询超时，请检查网络或代理设置，当前展示上次缓存",
                 Locale::En
             ),
-            "Antigravity quota query timed out. Check your network or proxy settings. Showing cached data."
+            "Antigravity quota query timed out. Check your network or proxy settings. (showing last cached result)"
         );
         assert_eq!(
             localize_known_message(
-                "Antigravity quota query timed out. Check your network or proxy settings. Showing cached data.",
+                "Antigravity quota query timed out. Check your network or proxy settings. (showing last cached result)",
                 Locale::Zh
             ),
             "Antigravity 配额查询超时，请检查网络或代理设置，当前展示上次缓存"
-        );
-        assert_eq!(
-            localize_known_message("Connection reset. Showing cached data.", Locale::Zh),
-            "Connection reset，当前展示上次缓存"
         );
         assert_eq!(
             localize_known_message(agy_not_logged_in(Locale::En), Locale::Zh),
             agy_not_logged_in(Locale::Zh)
         );
         assert_eq!(
-            localize_known_message(agy_session_expired(Locale::En), Locale::Zh),
-            agy_session_expired(Locale::Zh)
+            localize_known_message(
+                "Antigravity CLI 未登录或会话已过期，请先运行 agy login",
+                Locale::En
+            ),
+            agy_not_logged_in(Locale::En)
         );
     }
 
@@ -932,7 +932,7 @@ mod tests {
         };
         localize_source_quota(&mut agy, Locale::En);
         assert_eq!(agy.groups[0].name, "Model Group");
-        assert_eq!(agy.groups[0].buckets[0].label, "Weekly window");
+        assert_eq!(agy.groups[0].buckets[0].label, "Weekly Window");
         localize_source_quota(&mut agy, Locale::Zh);
         assert_eq!(agy.groups[0].name, "模型组");
         assert_eq!(agy.groups[0].buckets[0].label, "每周窗口");

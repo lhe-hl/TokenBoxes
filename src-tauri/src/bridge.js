@@ -27,19 +27,26 @@
     getLocale() {
       return invoke("widget_get_locale");
     },
+    setLanguage(lang) {
+      if (typeof lang === "string" && lang.trim()) {
+        invoke("widget_set_locale", { locale: lang.trim() }).catch(() => {});
+      }
+    },
     setLocale(locale) {
       if (typeof locale === "string" && locale.trim()) {
-        return invoke("widget_set_locale", { locale: locale.trim() });
+        return invoke("widget_set_locale", { locale: locale.trim() }).catch(() => null);
       }
       return Promise.resolve(null);
     },
     getWeek(options) {
-      const locale =
-        typeof options === "string"
-          ? options
-          : options && typeof options === "object" && typeof options.locale === "string"
-            ? options.locale
-            : null;
+      let locale = null;
+      if (typeof options === "string") {
+        locale = options.trim() || null;
+      } else if (options && typeof options === "object") {
+        const lang = typeof options.lang === "string" ? options.lang.trim() : "";
+        const loc = typeof options.locale === "string" ? options.locale.trim() : "";
+        locale = lang || loc || null;
+      }
       return invoke("widget_week", { locale });
     },
     getQuota(options) {
@@ -59,6 +66,7 @@
     "[role='tab']",
     "[contenteditable='true']",
     ".window-controls",
+    ".lang-wrap",
     ".droplet-segmented",
     ".popover-backdrop",
     ".toolbar",
@@ -69,13 +77,31 @@
     ".popover"
   ].join(", ");
 
+  // `main.ts` closes open popovers on `pointerdown` before `mousedown` fires, which would
+  // otherwise clear `.card.has-open-popover` and let a topbar dismissal click drag the window.
+  let suppressDragForOpenPopover = false;
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      suppressDragForOpenPopover = Boolean(
+        document.querySelector(".card.has-open-popover")
+      );
+    },
+    true
+  );
+  document.addEventListener("pointercancel", () => {
+    suppressDragForOpenPopover = false;
+  });
+
   document.addEventListener("mousedown", (event) => {
+    const wasPopoverOpen = suppressDragForOpenPopover;
+    suppressDragForOpenPopover = false;
     if (event.button !== 0 || event.detail > 1 || event.defaultPrevented) return;
     const target = event.target instanceof Element ? event.target : null;
     if (!target) return;
     if (!target.closest(".topbar")) return;
     if (target.closest(NO_DRAG_SELECTOR)) return;
-    if (document.querySelector(".card.has-open-popover")) return;
+    if (wasPopoverOpen || document.querySelector(".card.has-open-popover")) return;
 
     event.preventDefault();
     invoke("widget_start_dragging").catch(() => {});

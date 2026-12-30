@@ -400,6 +400,7 @@ mod tests {
                     source: Some("codex".to_string()),
                     force: false,
                     cache_only: true,
+                    lang: None,
                     locale: Some("en-US".to_string()),
                 },
                 &config,
@@ -409,7 +410,47 @@ mod tests {
             QuotaResponse::Single(Some(q)) => {
                 assert!(q.cached);
                 assert_eq!(q.groups[0].name, "Codex Quota");
-                assert_eq!(q.groups[0].buckets[0].label, "5-hour window");
+                assert_eq!(q.groups[0].buckets[0].label, "5-Hour Window");
+            }
+            other => panic!("unexpected response: {other:?}"),
+        }
+        // Also verify `lang` takes precedence over `locale`.
+        let zh_via_lang = coord
+            .fetch(
+                &QuotaQueryOptions {
+                    source: Some("codex".to_string()),
+                    force: false,
+                    cache_only: true,
+                    lang: Some("zh-CN".to_string()),
+                    locale: Some("en".to_string()),
+                },
+                &config,
+            )
+            .await;
+        match zh_via_lang {
+            QuotaResponse::Single(Some(q)) => {
+                assert_eq!(q.groups[0].name, "Codex 配额");
+                assert_eq!(q.groups[0].buckets[0].label, "5 小时窗口");
+            }
+            other => panic!("unexpected response: {other:?}"),
+        }
+        // Blank/whitespace `lang` must fall back to `locale`.
+        let en_blank_lang = coord
+            .fetch(
+                &QuotaQueryOptions {
+                    source: Some("codex".to_string()),
+                    force: false,
+                    cache_only: true,
+                    lang: Some("   ".to_string()),
+                    locale: Some("en".to_string()),
+                },
+                &config,
+            )
+            .await;
+        match en_blank_lang {
+            QuotaResponse::Single(Some(q)) => {
+                assert_eq!(q.groups[0].name, "Codex Quota");
+                assert_eq!(q.groups[0].buckets[0].label, "5-Hour Window");
             }
             other => panic!("unexpected response: {other:?}"),
         }
@@ -472,7 +513,7 @@ mod tests {
                 assert_eq!(zh.groups[0].name, "Codex 配额");
                 assert_eq!(zh.groups[0].buckets[0].label, "5 小时窗口");
                 assert_eq!(en.groups[0].name, "Codex Quota");
-                assert_eq!(en.groups[0].buckets[0].label, "5-hour window");
+                assert_eq!(en.groups[0].buckets[0].label, "5-Hour Window");
             }
             other => panic!("unexpected responses: {other:?}"),
         }

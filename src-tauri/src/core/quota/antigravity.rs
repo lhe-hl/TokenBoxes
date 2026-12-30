@@ -9,8 +9,8 @@ use tokio::io::AsyncReadExt;
 use crate::core::i18n::{
     agy_cli_not_found, agy_cli_not_found_hint, agy_default_group_name, agy_invalid_format,
     agy_no_buckets, agy_no_data, agy_not_logged_in, agy_query_failed,
-    agy_query_failed_check_network, agy_session_expired, agy_timeout, agy_window_label,
-    localize_source_quota, quota_window_generic_label, Locale,
+    agy_query_failed_check_network, agy_timeout, agy_window_label, localize_source_quota,
+    quota_window_generic_label, Locale,
 };
 use crate::core::quota::cache::{
     fallback_with_cache_locale, is_cache_fresh, load_quota_cache, persist_source_to_cache,
@@ -353,7 +353,7 @@ pub async fn query_agy_cli_with_locale(
                 ok: false,
                 stdout: None,
                 error_message: Some(if is_auth_error_detail(&detail) {
-                    agy_session_expired(locale).to_string()
+                    agy_not_logged_in(locale).to_string()
                 } else {
                     agy_query_failed_check_network(locale).to_string()
                 }),
@@ -401,7 +401,7 @@ pub async fn query_agy_cli_with_locale(
                     ok: false,
                     stdout: None,
                     error_message: Some(if is_auth_error_detail(&detail) {
-                        agy_session_expired(locale).to_string()
+                        agy_not_logged_in(locale).to_string()
                     } else {
                         agy_query_failed_check_network(locale).to_string()
                     }),
@@ -748,8 +748,8 @@ mod tests {
         )
         .expect("en parse");
         assert_eq!(parsed.groups[0].name, "Model Group");
-        assert_eq!(parsed.groups[0].buckets[0].label, "5-hour window");
-        assert_eq!(parsed.groups[0].buckets[1].label, "Weekly window");
+        assert_eq!(parsed.groups[0].buckets[0].label, "5-Hour Window");
+        assert_eq!(parsed.groups[0].buckets[1].label, "Weekly Window");
 
         let auth_err = parse_antigravity_usage_json_with_locale(
             &json!({ "status": "ERROR", "error": "Unauthenticated: please sign in" }).to_string(),
@@ -757,7 +757,7 @@ mod tests {
             Locale::En,
         )
         .expect_err("auth err");
-        assert!(auth_err.contains("agy login"));
+        assert!(auth_err.contains("`agy login`"));
         assert!(!has_han(&auth_err));
 
         // Seed Chinese cache entry, then read fresh cache hit in English.
@@ -809,7 +809,7 @@ mod tests {
         .await;
         assert!(en_hit.cached);
         assert_eq!(en_hit.groups[0].name, "Model Group");
-        assert_eq!(en_hit.groups[0].buckets[0].label, "5-hour window");
+        assert_eq!(en_hit.groups[0].buckets[0].label, "5-Hour Window");
 
         let en_err_fallback = fetch_antigravity_quota_with_live(
             &AgyFetchParams {
@@ -831,7 +831,7 @@ mod tests {
         )
         .await;
         let msg = en_err_fallback.error_message.as_deref().unwrap_or("");
-        assert!(msg.contains("Showing cached data") || msg.contains("showing cached data"));
+        assert!(msg.contains("(showing last cached result)"));
         assert!(!has_han(msg));
 
         let missing_cache = dir.path().join("empty-cache.json");
