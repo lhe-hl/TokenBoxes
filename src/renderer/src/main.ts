@@ -4,6 +4,14 @@ import workbuddyIconUrl from "./assets/icons/workbuddy.svg";
 import zcodeIconUrl from "./assets/icons/zcode.png";
 import { createWaterDropletSegmented } from "./droplet-segmented";
 import {
+  getLocale,
+  LOCALE_OPTIONS,
+  localizeBackendMessage,
+  setLocale,
+  t,
+  type Locale
+} from "./i18n";
+import {
   buildModelChartsData,
   DEFAULT_VISIBLE_LEGEND,
   DEFAULT_VISIBLE_SHARE_MODELS,
@@ -13,7 +21,7 @@ import {
 } from "./model-charts";
 import {
   formatTimeShort,
-  QUOTA_SOURCE_META,
+  getQuotaSourceMeta,
   QUOTA_SOURCE_ORDER,
   renderQuotaBoard,
   type QuotaBatchResponse,
@@ -44,39 +52,23 @@ import {
   type UsageReport
 } from "./tokens";
 
-const REFRESH_OPTIONS = [
-  { seconds: 5, label: "每 5 秒", short: "5s" },
-  { seconds: 10, label: "每 10 秒", short: "10s" },
-  { seconds: 30, label: "每 30 秒", short: "30s" },
-  { seconds: 60, label: "每 60 秒", short: "60s" }
-] as const;
+const REFRESH_SECONDS_OPTIONS = [5, 10, 30, 60] as const;
 
 const DATE_PRESETS = [
-  { id: "all", label: "全部" },
-  { id: "today", label: "今天", days: 1 },
-  { id: "7d", label: "近 7 天", days: 7 },
-  { id: "14d", label: "近 14 天", days: 14 },
-  { id: "30d", label: "近 30 天", days: 30 }
+  { id: "all" },
+  { id: "today", days: 1 },
+  { id: "7d", days: 7 },
+  { id: "14d", days: 14 },
+  { id: "30d", days: 30 }
 ] as const;
 
 type PresetId = (typeof DATE_PRESETS)[number]["id"];
 type DatePreset = PresetId | "custom";
-type OpenPopover = "model" | "refresh" | "date" | null;
+type OpenPopover = "model" | "refresh" | "date" | "language" | null;
 type ViewId = "stats" | "quota";
 
 const QUOTA_AUTO_REFRESH_MS = 5 * 60 * 1000;
 const QUOTA_COUNTDOWN_TICK_MS = 60 * 1000;
-
-const VIEW_META: Record<ViewId, { label: string; subtitle: string }> = {
-  stats: {
-    label: "使用统计",
-    subtitle: "查看各来源和模型的 token 用量"
-  },
-  quota: {
-    label: "用量情况",
-    subtitle: "查看各账户的实时配额与重置时间"
-  }
-};
 
 interface DateFilter {
   preset: DatePreset;
@@ -93,7 +85,7 @@ const ICON_SOURCE_CODEX =
   `<svg class="source-icon" fill="currentColor" fill-rule="evenodd" viewBox="0 0 24 24" aria-hidden="true"><path d="M21.55 10.004a5.416 5.416 0 00-.478-4.501c-1.217-2.09-3.662-3.166-6.05-2.66A5.59 5.59 0 0010.831 1C8.39.995 6.224 2.546 5.473 4.838A5.553 5.553 0 001.76 7.496a5.487 5.487 0 00.691 6.5 5.416 5.416 0 00.477 4.502c1.217 2.09 3.662 3.165 6.05 2.66A5.586 5.586 0 0013.168 23c2.443.006 4.61-1.546 5.361-3.84a5.553 5.553 0 003.715-2.66 5.488 5.488 0 00-.693-6.497v.001zm-8.381 11.558a4.199 4.199 0 01-2.675-.954c.034-.018.093-.05.132-.074l4.44-2.53a.71.71 0 00.364-.623v-6.176l1.877 1.069c.02.01.033.029.036.05v5.115c-.003 2.274-1.87 4.118-4.174 4.123zM4.192 17.78a4.059 4.059 0 01-.498-2.763c.032.02.09.055.131.078l4.44 2.53c.225.13.504.13.73 0l5.42-3.088v2.138a.068.068 0 01-.027.057L9.9 19.288c-1.999 1.136-4.552.46-5.707-1.51h-.001zM3.023 8.216A4.15 4.15 0 015.198 6.41l-.002.151v5.06a.711.711 0 00.364.624l5.42 3.087-1.876 1.07a.067.067 0 01-.063.005l-4.489-2.559c-1.995-1.14-2.679-3.658-1.53-5.63h.001zm15.417 3.54l-5.42-3.088L14.896 7.6a.067.067 0 01.063-.006l4.489 2.557c1.998 1.14 2.683 3.662 1.529 5.633a4.163 4.163 0 01-2.174 1.807V12.38a.71.71 0 00-.363-.623zm1.867-2.773a6.04 6.04 0 00-.132-.078l-4.44-2.53a.731.731 0 00-.729 0l-5.42 3.088V7.325a.068.068 0 01.027-.057L14.1 4.713c2-1.137 4.555-.46 5.707 1.513.487.833.664 1.809.499 2.757h.001zm-11.741 3.81l-1.877-1.068a.065.065 0 01-.036-.051V6.559c.001-2.277 1.873-4.122 4.181-4.12.976 0 1.92.338 2.671.954-.034.018-.092.05-.131.073l-4.44 2.53a.71.71 0 00-.365.623l-.003 6.173v.002zm1.02-2.168L12 9.25l2.414 1.375v2.75L12 14.75l-2.415-1.375v-2.75z"/></svg>`;
 
 const SOURCES = [
-  { id: "all", label: "全部", iconHtml: ICON_SOURCE_ALL },
+  { id: "all", label: "All", iconHtml: ICON_SOURCE_ALL },
   { id: "claude", label: "Claude", iconHtml: ICON_SOURCE_CLAUDE },
   { id: "codex", label: "Codex", iconHtml: ICON_SOURCE_CODEX },
   {
@@ -136,6 +128,8 @@ const ICON_SUN =
   `<svg class="icon-theme" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="4.2"/><path d="M12 2.5v2.2M12 19.3v2.2M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M2.5 12h2.2M19.3 12h2.2M4.9 19.1l1.6-1.6M17.5 6.5l1.6-1.6"/></svg>`;
 const ICON_MOON =
   `<svg class="icon-theme" viewBox="0 0 24 24" aria-hidden="true"><path d="M20.2 14.8A8.2 8.2 0 1 1 9.2 3.8a6.7 6.7 0 0 0 11 11Z"/></svg>`;
+const ICON_GLOBE =
+  `<svg class="icon-globe" viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="8.5"/><path d="M3.8 12h16.4M12 3.5a13 13 0 0 1 3.4 8.5 13 13 0 0 1-3.4 8.5 13 13 0 0 1-3.4-8.5A13 13 0 0 1 12 3.5Z"/></svg>`;
 
 const THEME_STORAGE_KEY = "tokenboxes-theme";
 const systemDarkQuery = window.matchMedia("(prefers-color-scheme: dark)");
@@ -151,6 +145,7 @@ function readInitialTheme(): ThemeMode {
 }
 
 let theme: ThemeMode = readInitialTheme();
+let locale: Locale = getLocale();
 
 function applyTheme(next: ThemeMode, persist: boolean): void {
   theme = next;
@@ -165,7 +160,13 @@ function applyTheme(next: ThemeMode, persist: boolean): void {
   }
 }
 
+function applyLanguage(next: Locale, persist: boolean): void {
+  locale = setLocale(next, persist);
+  window.widget?.setLanguage?.(locale);
+}
+
 applyTheme(theme, false);
+applyLanguage(locale, false);
 systemDarkQuery.addEventListener("change", (event) => {
   try {
     const saved = window.localStorage.getItem(THEME_STORAGE_KEY);
@@ -239,25 +240,38 @@ let introDismissed = false;
 let chartModule: ChartModule | null = null;
 let chartModulePromise: Promise<ChartModule> | null = null;
 
+function buildViewTabs(activeLocale: Locale) {
+  const catalog = t(activeLocale);
+  return [
+    { id: "stats" as const, label: catalog.views.stats.label },
+    { id: "quota" as const, label: catalog.views.quota.label }
+  ];
+}
+
+function buildSourceTabs(activeLocale: Locale) {
+  const allLabel = t(activeLocale).sourceAllLabel;
+  return SOURCES.map((source) => {
+    const displayLabel = source.id === "all" ? allLabel : source.label;
+    return {
+      id: source.id,
+      label: displayLabel,
+      html: source.iconHtml,
+      tooltip: displayLabel
+    };
+  });
+}
+
 const viewSwitcher = createWaterDropletSegmented<ViewId>({
-  ariaLabel: "切换主视图",
-  tabs: [
-    { id: "stats", label: VIEW_META.stats.label },
-    { id: "quota", label: VIEW_META.quota.label }
-  ],
+  ariaLabel: t(locale).viewSwitcherAria,
+  tabs: buildViewTabs(locale),
   initialId: activeView,
   reducedMotionQuery,
   onChange: (nextView) => switchActiveView(nextView)
 });
 
 const sourceSwitcher = createWaterDropletSegmented<(typeof SOURCES)[number]["id"]>({
-  ariaLabel: "来源筛选",
-  tabs: SOURCES.map((source) => ({
-    id: source.id,
-    label: source.label,
-    html: source.iconHtml,
-    tooltip: source.label
-  })),
+  ariaLabel: t(locale).sourceSwitcherAria,
+  tabs: buildSourceTabs(locale),
   initialId: sourceId,
   reducedMotionQuery,
   rootClass: "sources",
@@ -274,6 +288,12 @@ const sourceSwitcher = createWaterDropletSegmented<(typeof SOURCES)[number]["id"
     renderAll();
   }
 });
+
+function syncSwitcherLabels(): void {
+  const catalog = t(locale);
+  viewSwitcher.updateTabs(buildViewTabs(locale), catalog.viewSwitcherAria);
+  sourceSwitcher.updateTabs(buildSourceTabs(locale), catalog.sourceSwitcherAria);
+}
 
 const card = document.createElement("section");
 card.className = "card";
@@ -292,6 +312,9 @@ topbarHeading.append(viewSwitcher.el, topbarSubtitle);
 const topbarControls = document.createElement("div");
 topbarControls.className = "window-controls";
 
+const langControlSlot = document.createElement("div");
+langControlSlot.className = "dropdown-wrap lang-wrap";
+
 const themeToggleButton = document.createElement("button");
 themeToggleButton.className = "window-button window-button-theme";
 themeToggleButton.type = "button";
@@ -305,17 +328,19 @@ const minimizeButton = document.createElement("button");
 minimizeButton.className = "window-button";
 minimizeButton.type = "button";
 minimizeButton.textContent = "—";
-minimizeButton.setAttribute("aria-label", "最小化");
+minimizeButton.setAttribute("aria-label", t(locale).window.minimize);
+minimizeButton.title = t(locale).window.minimize;
 minimizeButton.addEventListener("click", () => window.widget?.minimize());
 
 const closeButton = document.createElement("button");
 closeButton.className = "window-button window-button-close";
 closeButton.type = "button";
 closeButton.textContent = "×";
-closeButton.setAttribute("aria-label", "关闭");
+closeButton.setAttribute("aria-label", t(locale).window.close);
+closeButton.title = t(locale).window.close;
 closeButton.addEventListener("click", () => window.widget?.close());
 
-topbarControls.append(themeToggleButton, minimizeButton, closeButton);
+topbarControls.append(langControlSlot, themeToggleButton, minimizeButton, closeButton);
 
 const topbarTitleRow = document.createElement("div");
 topbarTitleRow.className = "title-row";
@@ -326,6 +351,15 @@ const toolbarSlot = document.createElement("div");
 toolbarSlot.className = "toolbar-slot";
 const boardSlot = document.createElement("div");
 boardSlot.className = "board-slot";
+const popoverBackdrop = document.createElement("div");
+popoverBackdrop.className = "popover-backdrop";
+popoverBackdrop.setAttribute("aria-hidden", "true");
+popoverBackdrop.hidden = true;
+popoverBackdrop.addEventListener("pointerdown", (event) => {
+  event.preventDefault();
+  event.stopPropagation();
+  closePopover();
+});
 boardSlot.addEventListener("pointermove", (event) => {
   if (event.pointerType !== "mouse" || !(event.target instanceof Element)) return;
   const surface = event.target.closest<HTMLElement>(".glass-card");
@@ -348,7 +382,7 @@ function syncTopbarScrollState(): void {
 }
 
 card.addEventListener("scroll", syncTopbarScrollState, { passive: true });
-card.append(topbar, toolbarSlot, boardSlot);
+card.append(topbar, toolbarSlot, boardSlot, popoverBackdrop);
 app.append(card);
 
 type ChartModule = typeof import("./usage-chart");
@@ -415,10 +449,10 @@ scheduleRefresh();
 async function fetchReport(): Promise<UsageReport> {
   if (window.widget?.getWeek) {
     // Electron (dev + packaged): the scan runs in a worker thread over IPC.
-    return normalizeReportModels(await window.widget.getWeek());
+    return normalizeReportModels(await window.widget.getWeek({ lang: locale }));
   }
   // Plain browser against the vite dev server: keep the middleware path.
-  const response = await fetch("/api/week");
+  const response = await fetch(`/api/week?lang=${encodeURIComponent(locale)}`);
   if (!response.ok) throw new Error(String(response.status));
   return normalizeReportModels((await response.json()) as UsageReport);
 }
@@ -449,7 +483,7 @@ async function loadReport(): Promise<void> {
       }
     }
   } catch {
-    if (!report && activeView === "stats") boardSlot.replaceChildren(message("用量读取失败"));
+    if (!report && activeView === "stats") boardSlot.replaceChildren(message(t(locale).board.loadFailed));
   } finally {
     loading = false;
     syncRefreshSpinState();
@@ -508,13 +542,15 @@ function latestQuotaFetchedAt(): string | null {
 }
 
 async function callQuotaApi(options: QuotaQueryOptions): Promise<SourceQuota | QuotaBatchResponse | null> {
+  const payload: QuotaQueryOptions = { ...options, lang: options.lang ?? locale };
   if (window.widget?.getQuota) {
-    return window.widget.getQuota(options);
+    return window.widget.getQuota(payload);
   }
   const params = new URLSearchParams();
-  if (options.source) params.set("source", options.source);
-  if (options.force) params.set("force", "1");
-  if (options.cacheOnly) params.set("cacheOnly", "1");
+  if (payload.source) params.set("source", payload.source);
+  if (payload.force) params.set("force", "1");
+  if (payload.cacheOnly) params.set("cacheOnly", "1");
+  if (payload.lang) params.set("lang", payload.lang);
   const response = await fetch(`/api/quota?${params.toString()}`);
   if (!response.ok) throw new Error(String(response.status));
   return (await response.json()) as SourceQuota | QuotaBatchResponse | null;
@@ -557,21 +593,23 @@ async function loadQuotaSource(id: QuotaSourceId, force: boolean): Promise<void>
       state.data = result;
     }
   } catch {
+    const meta = getQuotaSourceMeta(id, locale);
+    const q = t(locale).quota;
     if (!state.data) {
       state.data = {
         id,
-        name: QUOTA_SOURCE_META[id].name,
+        name: meta.name,
         status: "error",
         origin: "none",
         fetchedAt: new Date().toISOString(),
         groups: [],
-        errorMessage: `${QUOTA_SOURCE_META[id].name} 配额查询失败，请稍后重试`
+        errorMessage: q.queryFailedRetry(meta.name)
       };
     } else if (state.data.status === "ready") {
       state.data = {
         ...state.data,
         cached: true,
-        errorMessage: "实时刷新失败，当前展示上次缓存"
+        errorMessage: q.liveRefreshFailedCached
       };
     }
   } finally {
@@ -665,6 +703,7 @@ function renderQuotaBoardSection(): void {
     icons: QUOTA_ICONS,
     refreshIconHtml: ICON_REFRESH,
     createRefractLayer,
+    locale,
     onRefreshSource: (id) => {
       scheduleQuotaRefresh();
       void loadQuotaSource(id, true);
@@ -692,41 +731,107 @@ function closePopover(): void {
   renderHeaderSection();
 }
 
-function syncTopbarUi(): void {
-  const nextSubtitle = VIEW_META[activeView].subtitle;
+function renderLanguageControl(popoverSteady: boolean): void {
+  const catalog = t(locale);
+  const isOpen = openPopover === "language";
+  const currentOption = LOCALE_OPTIONS.find((item) => item.id === locale) ?? LOCALE_OPTIONS[0];
+
+  const trigger = document.createElement("button");
+  trigger.type = "button";
+  trigger.className = isOpen ? "window-button lang-trigger is-open" : "window-button lang-trigger";
+  trigger.setAttribute("aria-label", catalog.window.languageMenuAria);
+  trigger.setAttribute("aria-haspopup", "menu");
+  trigger.setAttribute("aria-expanded", String(isOpen));
+  trigger.title = catalog.window.languageMenuAria;
+  trigger.innerHTML = `${ICON_GLOBE}<span class="lang-short"></span>${ICON_CHEVRON}`;
+  const shortNode = trigger.querySelector(".lang-short");
+  if (shortNode) shortNode.textContent = currentOption.short;
+  trigger.addEventListener("click", (event) => {
+    event.stopPropagation();
+    openPopover = isOpen ? null : "language";
+    selectingRangeEnd = false;
+    renderHeaderSection();
+  });
+
+  const nodes: HTMLElement[] = [trigger];
+
+  if (isOpen) {
+    const menu = document.createElement("div");
+    menu.className = popoverSteady ? "popover menu lang-menu is-steady" : "popover menu lang-menu";
+    menu.setAttribute("role", "menu");
+    menu.addEventListener("click", (event) => event.stopPropagation());
+
+    const heading = document.createElement("div");
+    heading.className = "menu-heading";
+    heading.textContent = catalog.window.languageHeading;
+    menu.append(heading);
+
+    for (const option of LOCALE_OPTIONS) {
+      menu.append(
+        refreshMenuItem(option.label, option.id === locale, () => {
+          const changed = option.id !== locale;
+          openPopover = null;
+          selectingRangeEnd = false;
+          if (changed) {
+            applyLanguage(option.id, true);
+            syncSwitcherLabels();
+            renderHeaderSection();
+            renderActiveBoard();
+          } else {
+            renderHeaderSection();
+          }
+        })
+      );
+    }
+
+    nodes.push(menu);
+  }
+
+  langControlSlot.replaceChildren(...nodes);
+}
+
+function syncTopbarUi(popoverSteady: boolean): void {
+  const catalog = t(locale);
+  const nextSubtitle = catalog.views[activeView].subtitle;
   if (topbarSubtitle.textContent !== nextSubtitle) {
     topbarSubtitle.textContent = nextSubtitle;
   }
-  if (themeToggleButton.dataset.iconTheme !== theme) {
-    const nextThemeLabel = theme === "dark" ? "切换浅色玻璃" : "切换深色玻璃";
-    themeToggleButton.dataset.iconTheme = theme;
+
+  renderLanguageControl(popoverSteady);
+
+  const themeKey = `${theme}:${locale}`;
+  if (themeToggleButton.dataset.iconTheme !== themeKey) {
+    const nextThemeLabel =
+      theme === "dark" ? catalog.window.switchToLight : catalog.window.switchToDark;
+    themeToggleButton.dataset.iconTheme = themeKey;
     themeToggleButton.setAttribute("aria-label", nextThemeLabel);
     themeToggleButton.title = nextThemeLabel;
     themeToggleButton.innerHTML = theme === "dark" ? ICON_SUN : ICON_MOON;
   }
+
+  if (minimizeButton.getAttribute("aria-label") !== catalog.window.minimize) {
+    minimizeButton.setAttribute("aria-label", catalog.window.minimize);
+    minimizeButton.title = catalog.window.minimize;
+  }
+  if (closeButton.getAttribute("aria-label") !== catalog.window.close) {
+    closeButton.setAttribute("aria-label", catalog.window.close);
+    closeButton.title = catalog.window.close;
+  }
 }
 
 function renderHeaderSection(): void {
-  syncTopbarUi();
+  const isTopbarPopover = openPopover === "language";
+  const isToolbarPopover = openPopover !== null && !isTopbarPopover;
   card.classList.toggle("has-open-popover", openPopover !== null);
+  card.classList.toggle("has-open-topbar-popover", isTopbarPopover);
+  card.classList.toggle("has-open-toolbar-popover", isToolbarPopover);
+  popoverBackdrop.hidden = openPopover === null;
   // A re-render with the same popover open is an in-place refresh (preset click,
   // month flip...); only a fresh open should replay the entrance animation.
   const popoverSteady = openPopover !== null && openPopover === lastRenderedPopover;
   lastRenderedPopover = openPopover;
-  const nodes: HTMLElement[] = [];
-  if (openPopover !== null) {
-    const backdrop = document.createElement("div");
-    backdrop.className = "popover-backdrop";
-    backdrop.setAttribute("aria-hidden", "true");
-    backdrop.addEventListener("pointerdown", (event) => {
-      event.preventDefault();
-      event.stopPropagation();
-      closePopover();
-    });
-    nodes.push(backdrop);
-  }
-  nodes.push(renderToolbar(popoverSteady));
-  toolbarSlot.replaceChildren(...nodes);
+  syncTopbarUi(popoverSteady);
+  toolbarSlot.replaceChildren(renderToolbar(popoverSteady));
   viewSwitcher.snap();
   sourceSwitcher.snap();
   applyPendingEffects();
@@ -850,6 +955,7 @@ function renderToolbar(popoverSteady: boolean): HTMLElement {
 }
 
 function renderQuotaToolbar(): HTMLElement {
+  const q = t(locale).quota;
   const toolbar = document.createElement("div");
   toolbar.className = "toolbar quota-toolbar";
 
@@ -865,15 +971,13 @@ function renderQuotaToolbar(): HTMLElement {
   statusText.className = "quota-status-text";
 
   if (loadingSources.length === QUOTA_SOURCE_ORDER.length) {
-    statusText.textContent = "正在同步 Codex 与 Antigravity 配额…";
+    statusText.textContent = q.syncingAll;
   } else if (loadingSources.length === 1) {
-    const pendingName = QUOTA_SOURCE_META[loadingSources[0]].name;
-    statusText.textContent = `正在同步 ${pendingName} 配额…`;
+    const pendingName = getQuotaSourceMeta(loadingSources[0], locale).name;
+    statusText.textContent = q.syncingOne(pendingName);
   } else {
     const updated = formatTimeShort(latestQuotaFetchedAt());
-    statusText.textContent = updated
-      ? `最近更新 ${updated} · 每 5 分钟自动刷新`
-      : "Codex · Antigravity · 每 5 分钟自动刷新";
+    statusText.textContent = updated ? q.lastUpdatedWithAuto(updated) : q.autoRefreshHint;
   }
 
   statusWrap.append(dot, statusText);
@@ -886,9 +990,9 @@ function renderQuotaToolbar(): HTMLElement {
   refreshBtn.type = "button";
   refreshBtn.className = "control-button quota-refresh-btn";
   refreshBtn.disabled = anyLoading;
-  refreshBtn.title = "强制刷新所有账户实时配额";
-  refreshBtn.setAttribute("aria-label", "强制刷新所有账户实时配额");
-  refreshBtn.innerHTML = `${ICON_REFRESH}<span class="control-label">${anyLoading ? "刷新中…" : "立即刷新"}</span>`;
+  refreshBtn.title = q.forceRefreshTitle;
+  refreshBtn.setAttribute("aria-label", q.forceRefreshTitle);
+  refreshBtn.innerHTML = `${ICON_REFRESH}<span class="control-label">${anyLoading ? q.refreshing : q.refreshNow}</span>`;
   refreshBtn.addEventListener("click", () => refreshAllQuotas(true));
 
   trailing.append(refreshBtn);
@@ -897,6 +1001,7 @@ function renderQuotaToolbar(): HTMLElement {
 }
 
 function renderModelControl(popoverSteady: boolean): HTMLElement {
+  const tb = t(locale).toolbar;
   const wrap = document.createElement("div");
   wrap.className = "dropdown-wrap model-wrap";
   const isOpen = openPopover === "model";
@@ -904,10 +1009,10 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
   const trigger = document.createElement("button");
   trigger.type = "button";
   trigger.className = isOpen ? "control-button model-trigger is-open" : "control-button model-trigger";
-  trigger.setAttribute("aria-label", "选择模型");
+  trigger.setAttribute("aria-label", tb.selectModel);
   trigger.setAttribute("aria-haspopup", "listbox");
   trigger.setAttribute("aria-expanded", String(isOpen));
-  const currentLabel = modelId === "all" ? "全部模型" : modelId;
+  const currentLabel = modelId === "all" ? tb.allModels : modelId;
   trigger.title = currentLabel;
   trigger.innerHTML = `${ICON_MODEL}<span class="control-label"></span>${ICON_CHEVRON}`;
   const labelNode = trigger.querySelector(".control-label");
@@ -940,7 +1045,7 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
     const totalActive = [...activeMap.values()].reduce((sum, value) => sum + value, 0);
 
     menu.append(
-      modelMenuItem("全部模型", modelId === "all", report ? formatWan(totalActive) : "", false, () => {
+      modelMenuItem(tb.allModels, modelId === "all", report ? formatWan(totalActive, locale) : "", false, () => {
         modelId = "all";
         openPopover = null;
         resetModelChartUi();
@@ -956,7 +1061,7 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
       for (const model of models) {
         const activeAmount = activeMap.get(model.id) ?? 0;
         menu.append(
-          modelMenuItem(model.id, modelId === model.id, formatWan(activeAmount), activeAmount === 0, () => {
+          modelMenuItem(model.id, modelId === model.id, formatWan(activeAmount, locale), activeAmount === 0, () => {
             modelId = model.id;
             openPopover = null;
             resetModelChartUi();
@@ -967,7 +1072,7 @@ function renderModelControl(popoverSteady: boolean): HTMLElement {
     } else if (report) {
       const empty = document.createElement("div");
       empty.className = "menu-empty";
-      empty.textContent = "当前来源暂无模型记录";
+      empty.textContent = tb.noModelsForSource;
       menu.append(empty);
     }
 
@@ -1017,6 +1122,7 @@ function modelMenuItem(
 }
 
 function renderRefreshControl(popoverSteady: boolean): HTMLElement {
+  const tb = t(locale).toolbar;
   const isOpen = openPopover === "refresh";
   const isManual = refreshSeconds === null;
 
@@ -1026,9 +1132,9 @@ function renderRefreshControl(popoverSteady: boolean): HTMLElement {
   const refresh = document.createElement("button");
   refresh.className = "refresh-main";
   refresh.type = "button";
-  refresh.title = "点击立即刷新";
-  refresh.setAttribute("aria-label", "立即刷新");
-  const shortLabel = isManual ? "手动" : `${refreshSeconds}s`;
+  refresh.title = tb.refreshNowTitle;
+  refresh.setAttribute("aria-label", tb.refreshNowAria);
+  const shortLabel = isManual ? tb.refreshManualShort : `${refreshSeconds}s`;
   refresh.innerHTML = `${ICON_REFRESH}<span class="control-label">${shortLabel}</span>`;
   refresh.addEventListener("click", (event) => {
     event.stopPropagation();
@@ -1046,8 +1152,8 @@ function renderRefreshControl(popoverSteady: boolean): HTMLElement {
   const caret = document.createElement("button");
   caret.className = "refresh-caret";
   caret.type = "button";
-  caret.title = "设置自动刷新频率";
-  caret.setAttribute("aria-label", "设置自动刷新频率");
+  caret.title = tb.refreshAutoSettings;
+  caret.setAttribute("aria-label", tb.refreshAutoSettings);
   caret.setAttribute("aria-haspopup", "menu");
   caret.setAttribute("aria-expanded", String(isOpen));
   caret.innerHTML = ICON_CHEVRON;
@@ -1068,13 +1174,13 @@ function renderRefreshControl(popoverSteady: boolean): HTMLElement {
 
     const heading = document.createElement("div");
     heading.className = "menu-heading";
-    heading.textContent = "自动刷新频率";
+    heading.textContent = tb.refreshHeading;
     menu.append(heading);
 
-    for (const item of REFRESH_OPTIONS) {
+    for (const seconds of REFRESH_SECONDS_OPTIONS) {
       menu.append(
-        refreshMenuItem(item.label, refreshSeconds === item.seconds, () => {
-          refreshSeconds = item.seconds;
+        refreshMenuItem(tb.refreshEverySeconds(seconds), refreshSeconds === seconds, () => {
+          refreshSeconds = seconds;
           openPopover = null;
           scheduleRefresh();
           renderHeaderSection();
@@ -1087,7 +1193,7 @@ function renderRefreshControl(popoverSteady: boolean): HTMLElement {
     menu.append(menuDivider);
 
     menu.append(
-      refreshMenuItem("仅手动刷新", refreshSeconds === null, () => {
+      refreshMenuItem(tb.refreshManualOnly, refreshSeconds === null, () => {
         refreshSeconds = null;
         openPopover = null;
         scheduleRefresh();
@@ -1125,6 +1231,7 @@ function refreshMenuItem(label: string, selected: boolean, onClick: () => void):
 }
 
 function renderDateControl(popoverSteady: boolean): HTMLElement {
+  const tb = t(locale).toolbar;
   const wrap = document.createElement("div");
   wrap.className = "dropdown-wrap date-wrap";
   const isOpen = openPopover === "date";
@@ -1132,7 +1239,7 @@ function renderDateControl(popoverSteady: boolean): HTMLElement {
   const button = document.createElement("button");
   button.className = isOpen ? "control-button date-button is-open" : "control-button date-button";
   button.type = "button";
-  button.setAttribute("aria-label", "选择日期范围");
+  button.setAttribute("aria-label", tb.selectDateRange);
   button.setAttribute("aria-haspopup", "dialog");
   button.setAttribute("aria-expanded", String(isOpen));
   button.innerHTML = `${ICON_CALENDAR}<span class="control-label"></span>${ICON_CHEVRON}`;
@@ -1159,10 +1266,11 @@ function renderDateControl(popoverSteady: boolean): HTMLElement {
 }
 
 function renderDatePopover(popoverSteady: boolean): HTMLElement {
+  const tb = t(locale).toolbar;
   const popover = document.createElement("div");
   popover.className = popoverSteady ? "popover date-popover is-steady" : "popover date-popover";
   popover.setAttribute("role", "dialog");
-  popover.setAttribute("aria-label", "选择统计日期范围");
+  popover.setAttribute("aria-label", tb.selectDateRangeDialog);
   popover.addEventListener("click", (event) => event.stopPropagation());
 
   const presets = document.createElement("div");
@@ -1192,7 +1300,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
     const item = document.createElement("button");
     item.type = "button";
     item.className = draftFilter.preset === preset.id ? "preset is-selected" : "preset";
-    item.textContent = preset.label;
+    item.textContent = tb.datePresets[preset.id];
     item.addEventListener("click", () => {
       draftFilter = syncFilterBounds(presetFilter(preset.id));
       selectingRangeEnd = false;
@@ -1207,9 +1315,9 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
   const inputsRow = document.createElement("div");
   inputsRow.className = "date-inputs-row";
   inputsRow.append(
-    dateField("开始", "start", false),
+    dateField(tb.dateStart, "start", false),
     rangeArrow(),
-    dateField("结束", "end", draftFilter.followNow)
+    dateField(tb.dateEnd, "end", draftFilter.followNow)
   );
 
   const follow = document.createElement("label");
@@ -1230,7 +1338,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
     renderHeaderSection();
   });
   const followText = document.createElement("span");
-  followText.textContent = "结束日期自动跟随今天";
+  followText.textContent = tb.dateFollowToday;
   follow.append(checkbox, followText);
 
   const metaSection = document.createElement("div");
@@ -1239,7 +1347,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
   if (report) {
     const boundsHint = document.createElement("p");
     boundsHint.className = "date-bounds-hint";
-    boundsHint.textContent = `本地记录范围：${labelDay(report.rangeStart)} – ${labelDay(report.rangeEnd)}`;
+    boundsHint.textContent = tb.dateLocalBounds(labelDay(report.rangeStart), labelDay(report.rangeEnd));
     metaSection.append(boundsHint);
   }
 
@@ -1256,7 +1364,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
   const cancel = document.createElement("button");
   cancel.type = "button";
   cancel.className = "ghost-button";
-  cancel.textContent = "取消";
+  cancel.textContent = tb.cancel;
   cancel.addEventListener("click", () => {
     openPopover = null;
     selectingRangeEnd = false;
@@ -1266,7 +1374,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
   const confirm = document.createElement("button");
   confirm.type = "button";
   confirm.className = "primary-button";
-  confirm.textContent = "确定";
+  confirm.textContent = tb.confirm;
   confirm.addEventListener("click", () => {
     const normalized = syncFilterBounds({ ...draftFilter });
     if (normalized.start > normalized.end) {
@@ -1288,7 +1396,7 @@ function renderDatePopover(popoverSteady: boolean): HTMLElement {
 function rangeArrow(): HTMLElement {
   const sep = document.createElement("span");
   sep.className = "date-inputs-sep";
-  sep.textContent = "至";
+  sep.textContent = t(locale).toolbar.dateTo;
   return sep;
 }
 
@@ -1349,6 +1457,7 @@ function dateField(label: string, key: "start" | "end", disabled: boolean): HTML
 }
 
 function renderCalendar(): HTMLElement {
+  const tb = t(locale).toolbar;
   const calendar = document.createElement("div");
   calendar.className = "calendar";
 
@@ -1365,7 +1474,7 @@ function renderCalendar(): HTMLElement {
   const previous = document.createElement("button");
   previous.type = "button";
   previous.className = "calendar-nav";
-  previous.setAttribute("aria-label", "上个月");
+  previous.setAttribute("aria-label", tb.prevMonth);
   previous.disabled = !canGoPrev;
   previous.innerHTML = ICON_PREV;
   previous.addEventListener("click", () => {
@@ -1378,7 +1487,7 @@ function renderCalendar(): HTMLElement {
   const next = document.createElement("button");
   next.type = "button";
   next.className = "calendar-nav";
-  next.setAttribute("aria-label", "下个月");
+  next.setAttribute("aria-label", tb.nextMonth);
   next.disabled = !canGoNext;
   next.innerHTML = ICON_NEXT;
   next.addEventListener("click", () => {
@@ -1389,12 +1498,12 @@ function renderCalendar(): HTMLElement {
   });
 
   const label = document.createElement("strong");
-  label.textContent = `${calendarMonth.getFullYear()} 年 ${calendarMonth.getMonth() + 1} 月`;
+  label.textContent = tb.calendarMonthTitle(calendarMonth.getFullYear(), calendarMonth.getMonth());
   title.append(previous, label, next);
 
   const weekdays = document.createElement("div");
   weekdays.className = "calendar-weekdays";
-  for (const name of ["日", "一", "二", "三", "四", "五", "六"]) {
+  for (const name of tb.weekdaysShort) {
     const cell = document.createElement("span");
     cell.textContent = name;
     weekdays.append(cell);
@@ -1503,6 +1612,7 @@ function renderBoard(
   chartSpec: UsageChartSpec,
   modelCharts: ModelChartsBundle
 ): BoardRenderResult {
+  const b = t(locale).board;
   const board = document.createElement("div");
   board.className = "board";
   const rate = hitRate(counts);
@@ -1515,25 +1625,25 @@ function renderBoard(
   main.className = "hero-main";
   const kicker = document.createElement("p");
   kicker.className = "kicker";
-  kicker.textContent = "真实消耗 Tokens";
+  kicker.textContent = b.heroKicker;
   const line = document.createElement("div");
   line.className = "hero-line";
   const value = document.createElement("p");
   value.className = "hero-value";
-  value.textContent = formatExact(totalTokens(counts));
+  value.textContent = formatExact(totalTokens(counts), locale);
   const approx = document.createElement("span");
   approx.className = "approx";
-  approx.textContent = `≈ ${formatWan(totalTokens(counts))}`;
+  approx.textContent = `≈ ${formatWan(totalTokens(counts), locale)}`;
   line.append(value, approx);
   main.append(kicker, line);
   const side = document.createElement("div");
   side.className = "side-stats";
-  side.append(stat("全部累计", formatWan(totalTokens(total))));
+  side.append(stat(b.allTimeTotal, formatWan(totalTokens(total), locale)));
   if (sourceId !== "all" || modelId !== "all") {
     const earliest = scopedEarliestDay();
     const sideMeta = document.createElement("span");
     sideMeta.className = "side-meta";
-    sideMeta.textContent = earliest ? `${labelDay(earliest)} 至今` : "暂无本地记录";
+    sideMeta.textContent = earliest ? b.sinceDay(labelDay(earliest)) : b.noLocalRecords;
     side.append(sideMeta);
   }
   hero.append(main, side);
@@ -1544,10 +1654,10 @@ function renderBoard(
   tiles.className = "tiles";
   const cost = shownCost();
   for (const [label, value] of [
-    ["新输入", formatWan(counts.freshInput)],
-    ["输出", formatWan(counts.output)],
-    ["总成本", cost.priced ? formatUsd(cost.amount) : "未定价"],
-    ["缓存命中", formatWan(counts.cacheRead)]
+    [b.freshInput, formatWan(counts.freshInput, locale)],
+    [b.output, formatWan(counts.output, locale)],
+    [b.totalCost, cost.priced ? formatUsd(cost.amount) : b.unpriced],
+    [b.cacheRead, formatWan(counts.cacheRead, locale)]
   ] as const) {
     tiles.append(tile(label, value));
   }
@@ -1558,7 +1668,7 @@ function renderBoard(
   const label = document.createElement("div");
   label.className = "hit-label";
   const caption = document.createElement("span");
-  caption.textContent = "缓存命中率";
+  caption.textContent = b.cacheHitRate;
   const figure = document.createElement("strong");
   figure.textContent = formatHitRate(rate);
   label.append(caption, figure);
@@ -1580,14 +1690,14 @@ function renderBoard(
   if (chartSpec.kind === "heatmap") {
     const legend = document.createElement("div");
     legend.className = "heatmap-legend";
-    legend.title = "青蓝色按当前视图有用量日期的四分位分级";
-    legend.setAttribute("aria-label", "每日用量分级，0 表示无用量，青蓝色由浅到深表示低到高");
+    legend.title = b.heatmapLegendTitle;
+    legend.setAttribute("aria-label", b.heatmapLegendAria);
     const zeroLabel = document.createElement("span");
     zeroLabel.textContent = "0";
     const lowLabel = document.createElement("span");
-    lowLabel.textContent = "低";
+    lowLabel.textContent = b.heatmapLow;
     const highLabel = document.createElement("span");
-    highLabel.textContent = "高";
+    highLabel.textContent = b.heatmapHigh;
     const zero = document.createElement("i");
     zero.className = "heatmap-swatch";
     zero.style.background = "var(--heat-0)";
@@ -1655,7 +1765,7 @@ function buildModelTrendCard(spec: ModelTrendSpec): {
   if (spec.series.length === 0) {
     const empty = document.createElement("p");
     empty.className = "chart-empty";
-    empty.textContent = "当前时间段暂无模型用量";
+    empty.textContent = t(locale).board.noModelUsageInPeriod;
     section.append(empty);
     return { section, bindHandle: () => {} };
   }
@@ -1664,7 +1774,7 @@ function buildModelTrendCard(spec: ModelTrendSpec): {
   const legend = document.createElement("div");
   legend.className = "model-legend";
   legend.setAttribute("role", "group");
-  legend.setAttribute("aria-label", "切换模型折线显隐");
+  legend.setAttribute("aria-label", t(locale).board.toggleModelLinesAria);
 
   const renderLegendItems = () => {
     const visibleSeries = modelLegendExpanded
@@ -1706,7 +1816,7 @@ function buildModelTrendCard(spec: ModelTrendSpec): {
 
   if (spec.series.length > DEFAULT_VISIBLE_LEGEND) {
     const toggleLabel = () =>
-      modelLegendExpanded ? "收起" : `展开全部 (${spec.series.length})`;
+      modelLegendExpanded ? t(locale).board.collapse : t(locale).board.expandAllCount(spec.series.length);
     const { button: toggleBtn, labelNode } = createModelToggleButton(
       toggleLabel(),
       modelLegendExpanded
@@ -1752,7 +1862,7 @@ function buildModelShareCard(spec: ModelShareSpec): {
   if (spec.items.length === 0) {
     const empty = document.createElement("p");
     empty.className = "chart-empty";
-    empty.textContent = "当前时间段暂无模型用量";
+    empty.textContent = t(locale).board.noModelUsageInPeriod;
     section.append(empty);
     return { section, bindHandle: () => {} };
   }
@@ -1825,7 +1935,7 @@ function buildModelShareCard(spec: ModelShareSpec): {
 
   if (spec.items.length > DEFAULT_VISIBLE_SHARE_MODELS) {
     const toggleLabel = () =>
-      modelListExpanded ? "收起" : `展开全部（共 ${spec.items.length} 个）`;
+      modelListExpanded ? t(locale).board.collapse : t(locale).board.expandAllTotal(spec.items.length);
     const { button: toggleBtn, labelNode } = createModelToggleButton(
       toggleLabel(),
       modelListExpanded,
@@ -1853,6 +1963,7 @@ function buildModelShareCard(spec: ModelShareSpec): {
 }
 
 function buildChartSpec(): UsageChartSpec {
+  const b = t(locale).board;
   if (appliedFilter.preset === "all") {
     const end = new Date();
     end.setHours(0, 0, 0, 0);
@@ -1865,14 +1976,14 @@ function buildChartSpec(): UsageChartSpec {
       points.push([day, dayTotal(day)]);
       cursor.setDate(cursor.getDate() + 1);
     }
-    return { kind: "heatmap", title: "近一年", start: localDay(start), end: localDay(end), points };
+    return { kind: "heatmap", title: b.pastYear, start: localDay(start), end: localDay(end), points };
   }
 
   const { start, end } = resolvedRange(appliedFilter);
   if (start === end) {
     return {
       kind: "line",
-      title: "每小时用量",
+      title: b.hourlyUsage,
       labels: Array.from({ length: 24 }, (_, hour) => String(hour)),
       values: hourlyTotals()
     };
@@ -1881,7 +1992,7 @@ function buildChartSpec(): UsageChartSpec {
   const days = eachDay(start, end);
   return {
     kind: "line",
-    title: "每日用量",
+    title: b.dailyUsage,
     labels: days.map(labelDay),
     values: days.map(dayTotal)
   };
@@ -1898,7 +2009,8 @@ function buildModelCharts(): ModelChartsBundle {
     calendarDays,
     labelDay,
     getModelsForDays: (days) => filteredModels(days),
-    dark: theme === "dark"
+    dark: theme === "dark",
+    locale
   });
 }
 
@@ -1932,25 +2044,32 @@ function eachDay(start: string, end: string): string[] {
 
 function renderStatusBanner(): HTMLElement | null {
   if (!report) return null;
+  const b = t(locale).board;
   if (sourceId !== "all") {
     const product = report.products.find((item) => item.id === sourceId);
     if (!product) return null;
     if (product.status === "error") {
-      return statusBanner(product.errorMessage || `${product.name} 本地记录读取失败`, true);
+      const localized = localizeBackendMessage(product.errorMessage, locale);
+      return statusBanner(localized || b.sourceReadFailed(product.name), true);
     }
     if (product.status === "missing") {
-      return statusBanner(`未检测到 ${product.name} 的本地记录目录`, false);
+      return statusBanner(b.sourceMissingDir(product.name), false);
     }
     if (product.sourcePresent === false) {
-      return statusBanner(`${product.name} 原日志目录不存在，当前展示本地归档历史`, false);
+      return statusBanner(b.sourceArchivedNotice(product.name), false);
     }
     return null;
   }
 
   const failed = report.products.filter((item) => item.status === "error");
   if (failed.length === 0) return null;
-  const detail = failed.map((item) => item.errorMessage ? `${item.name}（${item.errorMessage}）` : item.name).join("、");
-  return statusBanner(`部分来源读取失败：${detail}`, true);
+  const detail = failed
+    .map((item) => {
+      const localized = localizeBackendMessage(item.errorMessage, locale);
+      return localized ? `${item.name}${b.parenWrap(localized)}` : item.name;
+    })
+    .join(b.listJoiner);
+  return statusBanner(b.partialSourceFailed(detail), true);
 }
 
 function statusBanner(text: string, isError: boolean): HTMLElement {
@@ -2128,20 +2247,21 @@ function presetFilter(preset: PresetId): DateFilter {
 }
 
 function dateLabel(filter: DateFilter): string {
-  const preset = DATE_PRESETS.find((item) => item.id === filter.preset);
-  if (preset) return preset.label;
-  if (filter.followNow) return `${labelDay(filter.start)} – 今天`;
+  const tb = t(locale).toolbar;
+  if (filter.preset !== "custom") return tb.datePresets[filter.preset];
+  if (filter.followNow) return `${labelDay(filter.start)} – ${tb.dateToday}`;
   return filter.start === filter.end
     ? labelDay(filter.start)
     : `${labelDay(filter.start)} – ${labelDay(filter.end)}`;
 }
 
 function dateSummaryText(filter: DateFilter): string {
-  if (selectingRangeEnd) return `${labelDay(filter.start)} · 请选择结束日期`;
+  const tb = t(locale).toolbar;
+  if (selectingRangeEnd) return tb.dateSelectEndHint(labelDay(filter.start));
   const { start, end } = resolvedRange(filter);
   const span = daySpan(start, end);
-  if (start === end) return `${labelDay(start)} · 共 1 天`;
-  return `${labelDay(start)} – ${labelDay(end)} · 共 ${span} 天`;
+  if (start === end) return tb.dateSummarySingle(labelDay(start));
+  return tb.dateSummaryRange(labelDay(start), labelDay(end), span);
 }
 
 function daySpan(start: string, end: string): number {

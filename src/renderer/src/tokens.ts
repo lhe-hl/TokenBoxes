@@ -1,3 +1,5 @@
+import { getLocale, type Locale } from "./i18n";
+
 export interface TokenCounts {
   freshInput: number;
   cacheRead: number;
@@ -113,8 +115,8 @@ export function emptyCounts(): TokenCounts {
   return { freshInput: 0, cacheRead: 0, cacheWrite: 0, output: 0, requests: 0 };
 }
 
-export function formatExact(value: number): string {
-  return new Intl.NumberFormat("zh-CN").format(value);
+export function formatExact(value: number, locale: Locale = getLocale()): string {
+  return new Intl.NumberFormat(locale === "en" ? "en-US" : "zh-CN").format(value);
 }
 
 import { canonicalModelId } from "../../../scripts/pricing-rules.mjs";
@@ -149,11 +151,25 @@ export function formatUsd(value: number): string {
   }).format(value);
 }
 
-export function formatWan(value: number): string {
-  if (value < 10_000) return formatExact(value);
+function trimFixed(value: number, digits: number): string {
+  return value.toFixed(digits).replace(/\.0+$/, "").replace(/(\.\d*[1-9])0+$/, "$1");
+}
+
+export function formatWan(value: number, locale: Locale = getLocale()): string {
+  if (locale === "en") {
+    if (value < 1_000) return formatExact(value, "en");
+    if (value < 1_000_000) {
+      return `${trimFixed(value / 1_000, value >= 100_000 ? 1 : 2)}K`;
+    }
+    if (value < 1_000_000_000) return `${trimFixed(value / 1_000_000, 2)}M`;
+    return `${trimFixed(value / 1_000_000_000, 2)}B`;
+  }
+  if (value < 10_000) return formatExact(value, "zh-CN");
   if (value < 100_000_000) return `${(value / 10_000).toFixed(2)} 万`;
   return `${(value / 100_000_000).toFixed(2)} 亿`;
 }
+
+export const formatCompactNumber = formatWan;
 
 function trim(value: number): string {
   const digits = value >= 10 ? 0 : 1;

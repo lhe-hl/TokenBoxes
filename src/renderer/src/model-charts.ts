@@ -1,3 +1,4 @@
+import { getLocale, t, type Locale } from "./i18n";
 import { formatExact, totalTokens, type ModelUsage } from "./tokens";
 
 export const DEFAULT_VISIBLE_LEGEND = 6;
@@ -78,6 +79,7 @@ export interface BuildModelChartsInput {
   labelDay: (day: string) => string;
   getModelsForDays: (days: string[]) => ModelUsage[];
   dark: boolean;
+  locale?: Locale;
 }
 
 export function getModelColor(index: number, dark: boolean): string {
@@ -97,14 +99,22 @@ export function formatSharePercent(share: number): string {
   return `${Math.round(pct)}%`;
 }
 
-export function formatCompactTokens(value: number): string {
+export function formatCompactTokens(value: number, locale: Locale = getLocale()): string {
   if (!Number.isFinite(value) || value <= 0) return "0";
-  if (value < 10_000) return formatExact(value);
+  if (locale === "en") {
+    if (value < 1_000) return formatExact(value, "en");
+    if (value < 1_000_000) return `${(value / 1_000).toFixed(1).replace(/\.0$/, "")}K`;
+    if (value < 1_000_000_000) return `${(value / 1_000_000).toFixed(1).replace(/\.0$/, "")}M`;
+    return `${(value / 1_000_000_000).toFixed(1).replace(/\.0$/, "")}B`;
+  }
+  if (value < 10_000) return formatExact(value, "zh-CN");
   if (value < 100_000_000) return `${(value / 10_000).toFixed(1).replace(/\.0$/, "")}万`;
   return `${(value / 100_000_000).toFixed(1).replace(/\.0$/, "")}亿`;
 }
 
 export function buildModelChartsData(input: BuildModelChartsInput): ModelChartsBundle {
+  const locale = input.locale ?? getLocale();
+  const catalog = t(locale);
   const periodModels = input.getModelsForDays(input.activeDays);
   const ranked = periodModels
     .map((model) => ({ model, tokens: totalTokens(model.counts) }))
@@ -125,15 +135,15 @@ export function buildModelChartsData(input: BuildModelChartsInput): ModelChartsB
       tokens: entry.tokens,
       share,
       shareLabel: formatSharePercent(share),
-      tokensLabel: `${formatCompactTokens(entry.tokens)} tokens`
+      tokensLabel: `${formatCompactTokens(entry.tokens, locale)} tokens`
     };
   });
 
   const share: ModelShareSpec = {
     kind: "model-pie",
-    title: "模型用量",
+    title: catalog.board.modelUsage,
     total,
-    totalLabel: formatCompactTokens(total),
+    totalLabel: formatCompactTokens(total, locale),
     items
   };
 
@@ -160,7 +170,7 @@ export function buildModelChartsData(input: BuildModelChartsInput): ModelChartsB
     return {
       trend: {
         kind: "model-line",
-        title: "各模型每小时用量",
+        title: catalog.board.hourlyByModel,
         labels,
         series
       },
@@ -186,7 +196,7 @@ export function buildModelChartsData(input: BuildModelChartsInput): ModelChartsB
   return {
     trend: {
       kind: "model-line",
-      title: "各模型每日用量",
+      title: catalog.board.dailyByModel,
       labels: input.calendarDays.map(input.labelDay),
       series
     },

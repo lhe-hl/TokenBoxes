@@ -8,6 +8,7 @@ export interface DropletTabOption<T extends string> {
 export interface DropletSegmentedControl<T extends string> {
   el: HTMLElement;
   setActive: (id: T, animate?: boolean) => void;
+  updateTabs: (tabs: ReadonlyArray<DropletTabOption<T>>, ariaLabel?: string) => void;
   snap: () => void;
 }
 
@@ -169,6 +170,31 @@ export function createWaterDropletSegmented<T extends string>(options: {
     el: rootEl,
     setActive(id: T, animate = true) {
       selectTab(id, animate, false);
+    },
+    updateTabs(nextTabs: ReadonlyArray<DropletTabOption<T>>, ariaLabel?: string) {
+      if (ariaLabel) {
+        rootEl.setAttribute("aria-label", ariaLabel);
+      }
+      for (const item of nextTabs) {
+        const btn = buttonMap.get(item.id);
+        if (!btn) continue;
+        if (item.tooltip) {
+          btn.setAttribute("aria-label", item.tooltip);
+          btn.dataset.tooltip = item.tooltip;
+        } else {
+          btn.removeAttribute("aria-label");
+          delete btn.dataset.tooltip;
+        }
+        if (item.html !== undefined) {
+          btn.innerHTML = item.html;
+        } else {
+          btn.textContent = item.label;
+        }
+      }
+      window.cancelAnimationFrame(raf);
+      raf = 0;
+      const activeBtn = buttonMap.get(activeId);
+      if (activeBtn) snapToButton(activeBtn);
     },
     snap() {
       const activeBtn = buttonMap.get(activeId);
