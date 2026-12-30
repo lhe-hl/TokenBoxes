@@ -982,7 +982,7 @@ function queryCodexAppServer(codexBin, env = process.env, lang = "zh-CN") {
           jsonrpc: "2.0",
           id: 1,
           method: "initialize",
-          params: { clientInfo: { name: "tokenboxes", version: "0.6.2" } }
+          params: { clientInfo: { name: "tokenboxes", version: "0.7.0" } }
         })}\n`
       );
     } catch {
