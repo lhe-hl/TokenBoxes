@@ -1,4 +1,5 @@
 (() => {
+  const I18N = window.TOKENBOXES_I18N;
   const THEME_KEY = "tokenboxes-site-theme-v3";
   const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)");
 
@@ -7,6 +8,14 @@
     snappy: { k: 420, c: 30 },
     droplet: { k: 340, c: 16 }
   };
+
+  let currentLocale = I18N.resolveInitialLocale();
+  let latestReleaseData = null;
+  let currentScenarioKey = "all";
+
+  function tr(key) {
+    return I18N.TEXT[currentLocale]?.[key] ?? I18N.TEXT["zh-CN"]?.[key] ?? key;
+  }
 
   /* 1. Rule 10: <1s Prism Launch Splash */
   const splashEl = document.getElementById("prism-launch-splash");
@@ -86,7 +95,6 @@
       x += v * dt;
       w += (targetW - w) * Math.min(1, dt * 16);
 
-      // Volume-preserving droplet stretch & squash along velocity
       const stretch = 1 + Math.min(0.26, Math.abs(v) * 0.00042);
       const squash = 1 / Math.sqrt(stretch);
       thumbEl.style.width = `${w.toFixed(2)}px`;
@@ -149,8 +157,10 @@
         return tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
       },
       snap() {
+        window.cancelAnimationFrame(raf);
+        raf = 0;
         const active = tabs.find((t) => t.classList.contains("is-active")) || tabs[0];
-        if (!raf) snapTo(active);
+        snapTo(active);
       },
       selectByPredicate(pred, animate = true) {
         const found = tabs.find(pred);
@@ -162,29 +172,14 @@
     return controller;
   }
 
-  /* 3. Hero Showcase Switcher */
-  const HERO_META = {
-    light: {
-      src: "./assets/preview-light.jpg",
-      caption: "使用统计全景：6 大来源水滴切换、39.54 亿累计消耗、$1,119 估算成本与 5 档青绿年度热力图",
-      title: "TokenBoxes · 日光全景（全量累计 + 年度热力图）",
-      desc: "左上角 6 家来源图标一键切换；主卡清晰汇总 3,953,631,506 真实消耗与 89% 缓存命中率，底部按四分位 5 档着色呈现近一年编码活跃度。"
-    },
-    dark: {
-      src: "./assets/preview-dark.jpg",
-      caption: "暗夜 Obsidian Mica：低眩光深色玻璃、青绿夜色热力图，夜间编码不刺眼",
-      title: "TokenBoxes · 暗夜全景（Obsidian Mica 深色主题）",
-      desc: "暗夜环境光场搭配透明玻璃边框与夜色青绿热力图，一键跟随 Windows 系统深色模式或手动切换。"
-    }
-  };
-
+  /* 3. Dynamic Stage Meta Sync */
   const heroStage = document.getElementById("hero-stage");
   const heroCaption = document.getElementById("showcase-caption");
   const heroImgs = Array.from(document.querySelectorAll("[data-shot-img]"));
 
-  const heroSwitcher = createWaterDropletSegmented(document.getElementById("hero-switcher"), (tabEl) => {
-    const mode = tabEl.getAttribute("data-shot-tab") || "light";
-    const meta = HERO_META[mode] || HERO_META.light;
+  function syncHeroMeta(mode) {
+    const table = I18N.HERO_META[currentLocale] || I18N.HERO_META["zh-CN"];
+    const meta = table[mode] || table.light;
     for (const img of heroImgs) {
       img.classList.toggle("is-active", img.getAttribute("data-shot-img") === mode);
     }
@@ -194,31 +189,19 @@
       heroStage.setAttribute("data-zoom-title", meta.title);
       heroStage.setAttribute("data-zoom-desc", meta.desc);
     }
-  });
+  }
 
-  /* 4. New v1.0.0 Quota Spotlight Switcher (Light <-> Dark) */
-  const QUOTA_META = {
-    light: {
-      src: "./assets/quota-light.jpg",
-      caption: "实时水位 · 翡翠 / 暖琥珀 / 珊瑚红三档语义预警",
-      title: "用量情况 · Codex 与 Antigravity 实时账户配额（日光浅色）",
-      desc: "顶部水滴胶囊切换至「用量情况」；Codex Plus 展示 5 小时窗口 46% 剩余与 7 天周窗口 92% 剩余，Antigravity 按 Gemini Models 与 Claude and GPT models 分组展示双窗口水位及精确重置倒计时。"
-    },
-    dark: {
-      src: "./assets/quota-dark.jpg",
-      caption: "暗夜 Obsidian Mica · 深色玻璃下的实时配额水位与倒计时",
-      title: "用量情况 · Codex 与 Antigravity 实时账户配额（暗夜 Mica）",
-      desc: "深色玻璃主题下的实时配额面板，清透高亮水晶刷新按钮配合 5 分钟自动刷新，夜间一眼看清各窗口余量与重置时刻。"
-    }
-  };
+  const heroSwitcher = createWaterDropletSegmented(document.getElementById("hero-switcher"), (tabEl) => {
+    syncHeroMeta(tabEl.getAttribute("data-shot-tab") || "light");
+  });
 
   const quotaStage = document.getElementById("quota-stage");
   const quotaCaption = document.getElementById("quota-caption");
   const quotaImgs = Array.from(document.querySelectorAll("[data-quota-img]"));
 
-  const quotaSwitcher = createWaterDropletSegmented(document.getElementById("quota-switcher"), (tabEl) => {
-    const mode = tabEl.getAttribute("data-quota-tab") || "light";
-    const meta = QUOTA_META[mode] || QUOTA_META.light;
+  function syncQuotaMeta(mode) {
+    const table = I18N.QUOTA_META[currentLocale] || I18N.QUOTA_META["zh-CN"];
+    const meta = table[mode] || table.light;
     for (const img of quotaImgs) {
       img.classList.toggle("is-active", img.getAttribute("data-quota-img") === mode);
     }
@@ -228,40 +211,19 @@
       quotaStage.setAttribute("data-zoom-title", meta.title);
       quotaStage.setAttribute("data-zoom-desc", meta.desc);
     }
-  });
+  }
 
-  /* 5. New v1.0.0 Model Charts 3-View Switcher */
-  const CHARTS_META = {
-    "trends-light": {
-      src: "./assets/model-trends-light.jpg",
-      caption:
-        "悬停 11:00 弹出各模型精确排序明细（gemini-4-neon 559.06 万、gpt-6.3-astra 176.85 万），下方环形图实时联动高亮。",
-      title: "分模型每小时用量趋势 + 模型占比环形图（日光浅色）",
-      desc: "多条曲线对比各主力模型在不同时段的真实脉冲，悬停自动按用量降序展示浮窗明细；点击上方图例可独立显隐任意模型曲线，下方环形图与右侧列表双向联动高亮。"
-    },
-    "trends-dark": {
-      src: "./assets/model-trends-dark.jpg",
-      caption:
-        "暗夜 Obsidian Mica 下的分模型每小时趋势与 2191.5 万 tokens 占比环形图（gpt-6.3-astra 63%、gemini-4-neon 23%）。",
-      title: "分模型每小时用量趋势 + 模型占比环形图（暗夜 Mica）",
-      desc: "深色玻璃主题下自动切换高对比暗夜调色板，折线与环形图分色统一，一眼辨识主力模型与时段交替。"
-    },
-    overview: {
-      src: "./assets/model-overview.jpg",
-      caption:
-        "全部历史视图：近一年 5 档青绿热力图搭配 52.5 亿 tokens 模型总占比，40 个归一化模型支持一键展开全部。",
-      title: "近一年热力图 + 全量 52.5 亿 Tokens（40 个模型）占比总览",
-      desc: "选择「全部」日期范围时呈现年度活跃热力图与全量模型占比环形图：自动合并思考等级与格式别名，默认展示前 5 主力模型，点击底部胶囊可展开全部 40 个模型明细。"
-    }
-  };
+  const quotaSwitcher = createWaterDropletSegmented(document.getElementById("quota-switcher"), (tabEl) => {
+    syncQuotaMeta(tabEl.getAttribute("data-quota-tab") || "light");
+  });
 
   const chartsStage = document.getElementById("charts-stage");
   const chartsCaption = document.getElementById("charts-caption");
   const chartsImgs = Array.from(document.querySelectorAll("[data-chart-img]"));
 
-  const chartsSwitcher = createWaterDropletSegmented(document.getElementById("charts-switcher"), (tabEl) => {
-    const mode = tabEl.getAttribute("data-chart-tab") || "trends-light";
-    const meta = CHARTS_META[mode] || CHARTS_META["trends-light"];
+  function syncChartsMeta(mode) {
+    const table = I18N.CHARTS_META[currentLocale] || I18N.CHARTS_META["zh-CN"];
+    const meta = table[mode] || table["trends-light"];
     for (const img of chartsImgs) {
       img.classList.toggle("is-active", img.getAttribute("data-chart-img") === mode);
     }
@@ -271,7 +233,248 @@
       chartsStage.setAttribute("data-zoom-title", meta.title);
       chartsStage.setAttribute("data-zoom-desc", meta.desc);
     }
+  }
+
+  const chartsSwitcher = createWaterDropletSegmented(document.getElementById("charts-switcher"), (tabEl) => {
+    syncChartsMeta(tabEl.getAttribute("data-chart-tab") || "trends-light");
   });
+
+  /* 4. Accounting Odometer & Meniscus Cup */
+  const accNodes = {
+    total: document.getElementById("acc-total"),
+    approx: document.getElementById("acc-total-approx"),
+    input: document.getElementById("acc-input"),
+    cache: document.getElementById("acc-cache"),
+    output: document.getElementById("acc-output"),
+    cost: document.getElementById("acc-cost"),
+    hitRate: document.getElementById("acc-hit-rate"),
+    caption: document.getElementById("acc-hit-caption"),
+    level: document.getElementById("meniscus-level")
+  };
+
+  function rollOdometer(el, nextText, animate = true) {
+    if (!el || el.textContent === nextText) return;
+    if (!animate || reducedMotion.matches) {
+      el.textContent = nextText;
+      return;
+    }
+    el.classList.add("is-rolling");
+    window.setTimeout(() => {
+      el.textContent = nextText;
+      el.classList.remove("is-rolling");
+    }, 95);
+  }
+
+  function applyScenario(key, animate = true) {
+    currentScenarioKey = key;
+    const table = I18N.SCENARIOS[currentLocale] || I18N.SCENARIOS["zh-CN"];
+    const s = table[key] || table.all;
+    rollOdometer(accNodes.total, s.total, animate);
+    rollOdometer(accNodes.input, s.input, animate);
+    rollOdometer(accNodes.cache, s.cache, animate);
+    rollOdometer(accNodes.output, s.output, animate);
+    rollOdometer(accNodes.cost, s.cost, animate);
+    rollOdometer(accNodes.hitRate, s.hitRate, animate);
+    if (accNodes.approx) accNodes.approx.textContent = s.approx;
+    if (accNodes.caption) accNodes.caption.textContent = s.caption;
+    if (accNodes.level) accNodes.level.style.transform = `translateY(${s.levelY}px)`;
+  }
+
+  createWaterDropletSegmented(document.getElementById("scenario-switcher"), (tabEl) => {
+    applyScenario(tabEl.getAttribute("data-scenario") || "all", true);
+  });
+
+  /* 5. Full Bilingual Localization Engine */
+  const langToggle = document.getElementById("lang-toggle");
+  const langMenu = document.getElementById("lang-menu");
+  const langShort = document.getElementById("lang-short");
+  const langWrap = document.getElementById("lang-wrap");
+  const langOptionButtons = Array.from(document.querySelectorAll("[data-lang-option]"));
+
+  function formatExeSize(bytes) {
+    if (!bytes || !Number.isFinite(bytes)) return "exe";
+    const mb = bytes / (1024 * 1024);
+    return mb < 20 ? tr("release.sizeLt20")(mb) : tr("release.sizeGte20")(mb);
+  }
+
+  function applyReleaseData() {
+    if (!latestReleaseData || !latestReleaseData.tag_name) {
+      for (const el of document.querySelectorAll("[data-exe-meta]")) {
+        el.textContent = tr("release.fallbackSize");
+      }
+      return;
+    }
+
+    for (const el of document.querySelectorAll("[data-release-tag]")) {
+      el.textContent = latestReleaseData.tag_name;
+    }
+    if (latestReleaseData.html_url) {
+      for (const el of document.querySelectorAll("[data-release-page]")) {
+        el.setAttribute("href", latestReleaseData.html_url);
+      }
+    }
+
+    const exeAsset = Array.isArray(latestReleaseData.assets)
+      ? latestReleaseData.assets.find(
+          (item) => typeof item.name === "string" && item.name.toLowerCase().endsWith(".exe")
+        )
+      : null;
+
+    if (exeAsset && exeAsset.browser_download_url) {
+      for (const el of document.querySelectorAll("[data-download-exe]")) {
+        el.setAttribute("href", exeAsset.browser_download_url);
+      }
+      const sizeText = formatExeSize(exeAsset.size);
+      for (const el of document.querySelectorAll("[data-exe-meta]")) {
+        el.textContent = sizeText;
+      }
+      const note = document.getElementById("release-note");
+      if (note) {
+        note.textContent = tr("release.note")(exeAsset.name, sizeText);
+      }
+    }
+  }
+
+  function applyLocaleImages(locale) {
+    const attr = locale === "en" ? "data-src-en" : "data-src-zh";
+    for (const img of document.querySelectorAll("img[data-src-zh][data-src-en]")) {
+      const nextSrc = img.getAttribute(attr);
+      if (nextSrc && img.getAttribute("src") !== nextSrc) {
+        img.setAttribute("src", nextSrc);
+      }
+    }
+  }
+
+  function applyClassicZoomMeta(locale) {
+    const table = I18N.CLASSIC_ZOOM_META[locale] || I18N.CLASSIC_ZOOM_META["zh-CN"];
+    for (const card of document.querySelectorAll("[data-classic-id]")) {
+      const id = card.getAttribute("data-classic-id");
+      const meta = id ? table[id] : null;
+      if (!meta) continue;
+      card.setAttribute("data-zoom-src", meta.src);
+      card.setAttribute("data-zoom-title", meta.title);
+      card.setAttribute("data-zoom-desc", meta.desc);
+    }
+  }
+
+  function applyLocale(locale, persist) {
+    currentLocale = locale === "en" ? "en" : "zh-CN";
+    document.documentElement.lang = currentLocale;
+    document.documentElement.dataset.lang = currentLocale;
+    document.title = tr("meta.title");
+
+    const descMeta = document.querySelector('meta[name="description"]');
+    if (descMeta) descMeta.setAttribute("content", tr("meta.description"));
+
+    if (persist) {
+      try {
+        window.localStorage.setItem(I18N.LANG_KEY, currentLocale);
+      } catch {
+        /* ignore */
+      }
+      try {
+        const url = new URL(window.location.href);
+        if (url.searchParams.has("lang")) {
+          url.searchParams.set("lang", currentLocale);
+          window.history.replaceState({}, "", url.toString());
+        }
+      } catch {
+        /* ignore */
+      }
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n]")) {
+      const key = el.getAttribute("data-i18n");
+      const val = tr(key);
+      if (typeof val === "string") el.textContent = val;
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n-html]")) {
+      const key = el.getAttribute("data-i18n-html");
+      const val = tr(key);
+      if (typeof val === "string") el.innerHTML = val;
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n-aria]")) {
+      const key = el.getAttribute("data-i18n-aria");
+      const val = tr(key);
+      if (typeof val === "string") el.setAttribute("aria-label", val);
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n-title]")) {
+      const key = el.getAttribute("data-i18n-title");
+      const val = tr(key);
+      if (typeof val === "string") el.setAttribute("title", val);
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n-alt]")) {
+      const key = el.getAttribute("data-i18n-alt");
+      const val = tr(key);
+      if (typeof val === "string") el.setAttribute("alt", val);
+    }
+
+    for (const el of document.querySelectorAll("[data-i18n-copy-label]")) {
+      const key = el.getAttribute("data-i18n-copy-label");
+      const val = tr(key);
+      if (typeof val === "string") el.setAttribute("data-copy-label", val);
+    }
+
+    const activeOpt =
+      I18N.LANG_OPTIONS.find((item) => item.id === currentLocale) || I18N.LANG_OPTIONS[0];
+    if (langShort) langShort.textContent = activeOpt.short;
+    for (const btn of langOptionButtons) {
+      const selected = btn.getAttribute("data-lang-option") === currentLocale;
+      btn.classList.toggle("is-selected", selected);
+      btn.setAttribute("aria-checked", String(selected));
+    }
+
+    applyLocaleImages(currentLocale);
+    syncHeroMeta(heroSwitcher?.getActive()?.getAttribute("data-shot-tab") || "light");
+    syncQuotaMeta(quotaSwitcher?.getActive()?.getAttribute("data-quota-tab") || "light");
+    syncChartsMeta(chartsSwitcher?.getActive()?.getAttribute("data-chart-tab") || "trends-light");
+    applyClassicZoomMeta(currentLocale);
+    applyScenario(currentScenarioKey, false);
+    applyReleaseData();
+
+    window.requestAnimationFrame(() => {
+      for (const sw of allSwitchers) sw.snap();
+    });
+  }
+
+  function setLangMenuOpen(open) {
+    if (!langToggle || !langMenu) return;
+    langMenu.hidden = !open;
+    langToggle.classList.toggle("is-open", open);
+    langToggle.setAttribute("aria-expanded", String(open));
+  }
+
+  if (langToggle && langMenu) {
+    langToggle.addEventListener("click", (event) => {
+      event.stopPropagation();
+      setLangMenuOpen(langMenu.hidden);
+    });
+    for (const btn of langOptionButtons) {
+      btn.addEventListener("click", (event) => {
+        event.stopPropagation();
+        const next = btn.getAttribute("data-lang-option") || "zh-CN";
+        setLangMenuOpen(false);
+        if (next !== currentLocale) {
+          applyLocale(next, true);
+        }
+      });
+    }
+    document.addEventListener("click", (event) => {
+      if (!langMenu.hidden && langWrap && event.target instanceof Node && !langWrap.contains(event.target)) {
+        setLangMenuOpen(false);
+      }
+    });
+    document.addEventListener("keydown", (event) => {
+      if (event.key === "Escape" && !langMenu.hidden) {
+        setLangMenuOpen(false);
+        langToggle.focus();
+      }
+    });
+  }
 
   /* 6. Dual Theme (Daylight Default <-> Obsidian Mica Dark) */
   function getInitialTheme() {
@@ -310,6 +513,8 @@
     }
   }
 
+  // Apply initial locale & theme synchronously before splash fades
+  applyLocale(currentLocale, false);
   const initialTheme = getInitialTheme();
   applyTheme(initialTheme, false, initialTheme === "dark");
 
@@ -321,83 +526,6 @@
     });
   }
 
-  /* 7. Rule 9: Breathing Data — Odometer & Meniscus Liquid Cup */
-  const SCENARIOS = {
-    all: {
-      total: "3,953,631,506",
-      approx: "约 39.54 亿 · 估算总成本 $1,119",
-      input: "4.16 亿",
-      cache: "35.17 亿",
-      output: "2045.85 万",
-      cost: "$1,119",
-      hitRate: "89%",
-      levelY: 24,
-      caption: "全年累计 89% 输入命中缓存，显著压缩长上下文对话的真实支出。"
-    },
-    day: {
-      total: "191,312,516",
-      approx: "约 1.91 亿 · 估算单日成本 $51.17",
-      input: "391.12 万",
-      cache: "1.87 亿",
-      output: "33.79 万",
-      cost: "$51.17",
-      hitRate: "98%",
-      levelY: 8,
-      caption: "高频连续开发日缓存命中率达 98%，新输入仅占极小比例。"
-    },
-    fortnight: {
-      total: "632,027,732",
-      approx: "约 6.32 亿 · 近 14 天估算成本 $188",
-      input: "5258.34 万",
-      cache: "5.77 亿",
-      output: "221.55 万",
-      cost: "$188",
-      hitRate: "92%",
-      levelY: 18,
-      caption: "12/1–12/14 连续 14 天稳定保持 92% 缓存命中，开销可控透明。"
-    }
-  };
-
-  const accNodes = {
-    total: document.getElementById("acc-total"),
-    approx: document.getElementById("acc-total-approx"),
-    input: document.getElementById("acc-input"),
-    cache: document.getElementById("acc-cache"),
-    output: document.getElementById("acc-output"),
-    cost: document.getElementById("acc-cost"),
-    hitRate: document.getElementById("acc-hit-rate"),
-    caption: document.getElementById("acc-hit-caption"),
-    level: document.getElementById("meniscus-level")
-  };
-
-  function rollOdometer(el, nextText) {
-    if (!el || el.textContent === nextText) return;
-    if (reducedMotion.matches) {
-      el.textContent = nextText;
-      return;
-    }
-    el.classList.add("is-rolling");
-    window.setTimeout(() => {
-      el.textContent = nextText;
-      el.classList.remove("is-rolling");
-    }, 95);
-  }
-
-  createWaterDropletSegmented(document.getElementById("scenario-switcher"), (tabEl) => {
-    const key = tabEl.getAttribute("data-scenario") || "all";
-    const s = SCENARIOS[key] || SCENARIOS.all;
-    rollOdometer(accNodes.total, s.total);
-    rollOdometer(accNodes.input, s.input);
-    rollOdometer(accNodes.cache, s.cache);
-    rollOdometer(accNodes.output, s.output);
-    rollOdometer(accNodes.cost, s.cost);
-    rollOdometer(accNodes.hitRate, s.hitRate);
-    if (accNodes.approx) accNodes.approx.textContent = s.approx;
-    if (accNodes.caption) accNodes.caption.textContent = s.caption;
-    if (accNodes.level) accNodes.level.style.transform = `translateY(${s.levelY}px)`;
-  });
-
-  // Re-snap all water droplet thumbs once web fonts settle
   window.addEventListener("load", () => {
     for (const sw of allSwitchers) sw.snap();
   });
@@ -407,7 +535,7 @@
     });
   }
 
-  /* 8. Pointer-Following Specular Sheen (Event Delegation) */
+  /* 7. Pointer-Following Specular Sheen */
   if (!reducedMotion.matches) {
     document.addEventListener(
       "pointermove",
@@ -422,7 +550,7 @@
     );
   }
 
-  /* 9. Rule 6: 0.20s In-Place Zoom Lightbox with Zero-Ghost Text Isolation */
+  /* 8. Rule 6: 0.20s In-Place Zoom Lightbox with Zero-Ghost Text Isolation */
   const backdrop = document.getElementById("detail-backdrop");
   const detailShell = document.getElementById("detail-morph-shell");
   const detailImg = document.getElementById("detail-img");
@@ -441,7 +569,7 @@
     isZoomOpen = true;
 
     const src = sourceEl.getAttribute("data-zoom-src") || "";
-    const title = sourceEl.getAttribute("data-zoom-title") || "实机高清预览";
+    const title = sourceEl.getAttribute("data-zoom-title") || tr("lightbox.defaultTitle");
     const desc = sourceEl.getAttribute("data-zoom-desc") || "";
 
     detailImg.src = src;
@@ -449,7 +577,6 @@
     if (detailTitle) detailTitle.textContent = title;
     if (detailDesc) detailDesc.textContent = desc;
 
-    // 0-55ms: source labels fade out cleanly so text never ghosts
     sourceEl.classList.add("source-row-ghost-out");
     backdrop.hidden = false;
 
@@ -538,7 +665,7 @@
     if (event.key === "Escape" && isZoomOpen) closeCardInPlace();
   });
 
-  /* 10. Rule 7 (Parabolic Droplet Flight) + Rule 8 (Emerald Sparkle Burst & Completion Timestamp Snackbar) */
+  /* 9. Rule 7 (Parabolic Droplet Flight) + Rule 8 (Emerald Sparkle Burst & Completion Timestamp Snackbar) */
   const navTarget = document.getElementById("nav-status-target");
   const snackbar = document.getElementById("glass-snackbar");
   const snackMsg = document.getElementById("snack-msg");
@@ -555,7 +682,7 @@
     if (!snackbar || !snackMsg || !snackStamp) return;
     window.clearTimeout(snackTimer);
     snackMsg.textContent = message;
-    snackStamp.textContent = `完成于 ${formatHHMM(new Date())}`;
+    snackStamp.textContent = tr("snackbar.doneAt")(formatHHMM(new Date()));
     snackbar.hidden = false;
     window.requestAnimationFrame(() => snackbar.classList.add("is-visible"));
     snackTimer = window.setTimeout(() => {
@@ -633,14 +760,14 @@
   for (const btn of document.querySelectorAll(".copy-btn[data-copy-target]")) {
     btn.addEventListener("click", async () => {
       const id = btn.getAttribute("data-copy-target");
-      const label = btn.getAttribute("data-copy-label") || "内容";
+      const label = btn.getAttribute("data-copy-label") || "";
       const target = id ? document.getElementById(id) : null;
       if (!target) return;
       const text = target.textContent || "";
       try {
         await navigator.clipboard.writeText(text);
         const original = btn.textContent;
-        btn.textContent = "已复制";
+        btn.textContent = tr("snackbar.copiedBtn");
         burstEmeraldSparkles(btn);
         const flightTarget =
           navTarget && navTarget.getBoundingClientRect().width > 0
@@ -653,17 +780,20 @@
             window.setTimeout(() => flightTarget.classList.remove("is-hit"), 320);
           }
         });
-        showGlassSnackbar(`已复制${label}`);
+        showGlassSnackbar(`${tr("snackbar.copiedPrefix")}${label}`);
         window.setTimeout(() => {
-          btn.textContent = original;
+          if (btn.textContent === tr("snackbar.copiedBtn")) {
+            btn.textContent =
+              btn.getAttribute("data-i18n") ? tr(btn.getAttribute("data-i18n")) : original;
+          }
         }, 1600);
       } catch {
-        showGlassSnackbar("当前环境不支持自动复制，请手动选择复制");
+        showGlassSnackbar(tr("snackbar.copyUnsupported"));
       }
     });
   }
 
-  /* 11. Scroll Reveal */
+  /* 10. Scroll Reveal */
   const reveals = Array.from(document.querySelectorAll(".reveal"));
   const revealVisible = () => {
     const triggerBottom = window.innerHeight + 120;
@@ -694,13 +824,7 @@
     for (const el of reveals) el.classList.add("is-visible");
   }
 
-  /* 12. Dynamic Latest GitHub Release Sync (Fallback: v1.0.0) */
-  function formatExeSize(bytes) {
-    if (!bytes || !Number.isFinite(bytes)) return "exe";
-    const mb = bytes / (1024 * 1024);
-    return mb < 20 ? `约 ${mb.toFixed(1)} MB` : `约 ${Math.round(mb)} MB`;
-  }
-
+  /* 11. Dynamic Latest GitHub Release Sync (Fallback: v1.0.0) */
   async function syncLatestRelease() {
     try {
       const res = await fetch("https://api.github.com/repos/lhe-hl/TokenBoxes/releases/latest", {
@@ -709,34 +833,8 @@
       if (!res.ok) return;
       const data = await res.json();
       if (!data || !data.tag_name) return;
-
-      for (const el of document.querySelectorAll("[data-release-tag]")) {
-        el.textContent = data.tag_name;
-      }
-
-      if (data.html_url) {
-        for (const el of document.querySelectorAll("[data-release-page]")) {
-          el.setAttribute("href", data.html_url);
-        }
-      }
-
-      const exeAsset = Array.isArray(data.assets)
-        ? data.assets.find((item) => typeof item.name === "string" && item.name.toLowerCase().endsWith(".exe"))
-        : null;
-
-      if (exeAsset && exeAsset.browser_download_url) {
-        for (const el of document.querySelectorAll("[data-download-exe]")) {
-          el.setAttribute("href", exeAsset.browser_download_url);
-        }
-        const sizeMb = formatExeSize(exeAsset.size);
-        for (const el of document.querySelectorAll("[data-exe-meta]")) {
-          el.textContent = sizeMb;
-        }
-        const note = document.getElementById("release-note");
-        if (note) {
-          note.textContent = `支持 Windows 10 / 11（复用系统预装 Edge WebView2）· ${exeAsset.name}（${sizeMb}）· 首次运行若 Windows SmartScreen 提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可。`;
-        }
-      }
+      latestReleaseData = data;
+      applyReleaseData();
     } catch {
       /* offline or rate-limited: keep v1.0.0 defaults */
     }

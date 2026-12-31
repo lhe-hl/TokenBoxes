@@ -1,5 +1,5 @@
 <!DOCTYPE html>
-<html lang="zh-CN" data-theme="light">
+<html lang="zh-CN" data-theme="light" data-lang="zh-CN">
   <head>
     <meta charset="UTF-8" />
     <meta
@@ -13,6 +13,29 @@
       name="description"
       content="TokenBoxes v1.0.0 基于 Tauri 2 + Rust 原生重构，仅约 5.5 MB 单文件便携运行。自动聚合 6 大本机 AI 编程工具的 Token 用量、模型占比与离线成本估算，并支持按需查看 Codex 与 Antigravity 实时账户配额。"
     />
+    <script>
+      (function () {
+        var KEY = "tokenboxes-site-lang-v1";
+        var lang = "";
+        try {
+          var q = (new URLSearchParams(window.location.search).get("lang") || "").trim().toLowerCase();
+          if (q === "en" || q.indexOf("en-") === 0) lang = "en";
+          else if (q === "zh" || q.indexOf("zh-") === 0) lang = "zh-CN";
+        } catch (e) {}
+        if (!lang) {
+          try {
+            var saved = window.localStorage.getItem(KEY);
+            if (saved === "en" || saved === "zh-CN") lang = saved;
+          } catch (e) {}
+        }
+        if (!lang) {
+          var nav = (navigator.language || (navigator.languages && navigator.languages[0]) || "zh-CN").toLowerCase();
+          lang = nav.indexOf("zh") === 0 ? "zh-CN" : "en";
+        }
+        document.documentElement.lang = lang;
+        document.documentElement.dataset.lang = lang;
+      })();
+    </script>
     <link rel="icon" type="image/png" href="./assets/logo.png" />
     <link rel="stylesheet" href="./styles.css" />
   </head>
@@ -30,7 +53,7 @@
 
     <!-- Floating Glass Topbar -->
     <header class="nav-shell">
-      <nav class="nav prism-glass-card" aria-label="主导航">
+      <nav class="nav prism-glass-card" aria-label="主导航" data-i18n-aria="nav.aria">
         <a class="brand pressable" href="#top">
           <img src="./assets/logo.png" alt="TokenBoxes Logo" class="brand-logo" />
           <span class="brand-name">TokenBoxes</span>
@@ -38,21 +61,75 @@
         </a>
 
         <div class="nav-links">
-          <a href="#showcase" class="pressable">实机预览</a>
-          <a href="#quota" class="pressable">账户配额</a>
-          <a href="#visuals" class="pressable">多维图表</a>
-          <a href="#sources" class="pressable">六大来源</a>
-          <a href="#accounting" class="pressable">统计口径</a>
-          <a href="#download" class="pressable">下载部署</a>
+          <a href="#showcase" class="pressable" data-i18n="nav.showcase">实机预览</a>
+          <a href="#quota" class="pressable" data-i18n="nav.quota">账户配额</a>
+          <a href="#visuals" class="pressable" data-i18n="nav.visuals">多维图表</a>
+          <a href="#sources" class="pressable" data-i18n="nav.sources">六大来源</a>
+          <a href="#accounting" class="pressable" data-i18n="nav.accounting">统计口径</a>
+          <a href="#download" class="pressable" data-i18n="nav.download">下载部署</a>
         </div>
 
         <div class="nav-actions">
+          <div class="lang-wrap" id="lang-wrap">
+            <button
+              type="button"
+              class="lang-pill tap-target pressable"
+              id="lang-toggle"
+              aria-haspopup="menu"
+              aria-expanded="false"
+              aria-label="切换网页语言"
+              title="切换网页语言"
+              data-i18n-aria="nav.langAria"
+              data-i18n-title="nav.langAria"
+            >
+              <svg class="icon-globe" viewBox="0 0 24 24" aria-hidden="true">
+                <circle cx="12" cy="12" r="8.5" />
+                <path d="M3.8 12h16.4M12 3.5a13 13 0 0 1 3.4 8.5 13 13 0 0 1-3.4 8.5 13 13 0 0 1-3.4-8.5A13 13 0 0 1 12 3.5Z" />
+              </svg>
+              <span class="lang-short" id="lang-short">中文</span>
+              <svg class="icon-chevron" viewBox="0 0 24 24" aria-hidden="true">
+                <path d="m6 9 6 6 6-6" />
+              </svg>
+            </button>
+            <div class="lang-menu prism-glass-card" id="lang-menu" role="menu" hidden>
+              <div class="lang-menu-inner prism-glass-inner">
+                <div class="lang-menu-heading" data-i18n="nav.langHeading">网页语言</div>
+                <button
+                  type="button"
+                  class="lang-option is-selected"
+                  role="menuitemradio"
+                  aria-checked="true"
+                  data-lang-option="zh-CN"
+                >
+                  <span>简体中文</span>
+                  <svg class="lang-check" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12.5 9.5 17 19 7.5" />
+                  </svg>
+                </button>
+                <button
+                  type="button"
+                  class="lang-option"
+                  role="menuitemradio"
+                  aria-checked="false"
+                  data-lang-option="en"
+                >
+                  <span>English</span>
+                  <svg class="lang-check" viewBox="0 0 24 24" aria-hidden="true">
+                    <path d="M5 12.5 9.5 17 19 7.5" />
+                  </svg>
+                </button>
+              </div>
+            </div>
+          </div>
+
           <button
             type="button"
             class="icon-pill tap-target pressable"
             id="theme-toggle"
             aria-label="切换日光 / 暗夜主题"
             title="切换日光 / 暗夜主题"
+            data-i18n-aria="nav.themeAria"
+            data-i18n-title="nav.themeAria"
           >
             <svg class="icon-sun" viewBox="0 0 24 24" aria-hidden="true">
               <circle cx="12" cy="12" r="4.2" />
@@ -71,6 +148,7 @@
             target="_blank"
             rel="noopener noreferrer"
             aria-label="打开 GitHub 仓库"
+            data-i18n-aria="nav.githubAria"
           >
             <svg viewBox="0 0 24 24" aria-hidden="true">
               <path
@@ -88,6 +166,7 @@
             target="_blank"
             rel="noopener noreferrer"
             data-release-page
+            data-i18n="nav.releases"
           >
             Releases
           </a>
@@ -108,17 +187,18 @@
           >
             <span class="dot-live"></span>
             <span>
-              全新 <strong data-release-tag>v1.0.0</strong> · Tauri 2 + Rust 原生重构，便携版仅 5.5 MB，新增实时配额与分模型图表
+              <span data-i18n="hero.pillPrefix">全新</span>
+              <strong data-release-tag>v1.0.0</strong><span data-i18n="hero.pillSuffix"> · Tauri 2 + Rust 原生重构，便携版仅 5.5 MB，新增实时配额与分模型图表</span>
             </span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m9 6 6 6-6 6" /></svg>
           </a>
 
           <h1 class="hero-title">
-            本机 AI Token 用量与实时配额，
-            <span class="title-accent">装进一张 5.5 MB 液态玻璃</span>
+            <span data-i18n="hero.titleLine1">本机 AI Token 用量与实时配额，</span>
+            <span class="title-accent" data-i18n="hero.titleAccent">装进一张 5.5 MB 液态玻璃</span>
           </h1>
 
-          <p class="hero-subtitle">
+          <p class="hero-subtitle" data-i18n-html="hero.subtitleHtml">
             用 Rust 并行扫描电脑上已有的 6 款 AI 编程工具日志——<strong>Claude Code</strong>、<strong>Codex</strong>、
             <strong>Antigravity</strong>、<strong>Zcode</strong>、<strong>DeepSeek Harness</strong> 与
             <strong>WorkBuddy</strong>；还能按需一眼看清 <strong>Codex</strong> 与 <strong>Antigravity</strong> 的 5 小时及每周剩余配额。
@@ -135,7 +215,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
               </svg>
-              <span>下载 Windows 便携版</span>
+              <span data-i18n="hero.ctaDownload">下载 Windows 便携版</span>
               <span class="btn-meta" data-exe-meta>约 5.5 MB</span>
             </a>
 
@@ -143,7 +223,7 @@
               <svg viewBox="0 0 24 24" aria-hidden="true">
                 <path d="M12 3 9.8 9.2 3.5 11.5l6.3 2.3L12 20l2.2-6.2 6.3-2.3-6.3-2.3L12 3Z" />
               </svg>
-              <span>让 AI 助手一键部署</span>
+              <span data-i18n="hero.ctaAiDeploy">让 AI 助手一键部署</span>
             </a>
 
             <a
@@ -153,30 +233,36 @@
               rel="noopener noreferrer"
               data-release-page
             >
-              <span>查看 Releases</span>
+              <span data-i18n="hero.ctaReleases">查看 Releases</span>
             </a>
           </div>
 
-          <ul class="hero-facts" aria-label="核心保障">
+          <ul class="hero-facts" aria-label="核心保障" data-i18n-aria="hero.factsAria">
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
-              <span>Rust + Tauri 2 单文件秒开 · 托盘常驻与单实例唤回</span>
+              <span data-i18n="hero.fact1">Rust + Tauri 2 单文件秒开 · 托盘常驻与单实例唤回</span>
             </li>
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
-              <span>增量账本自动归档 · 0.x 升级无缝继承全部历史</span>
+              <span data-i18n="hero.fact2">增量账本自动归档 · 0.x 升级无缝继承全部历史</span>
             </li>
             <li>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m5 12.5 4.2 4.2L19 7" /></svg>
-              <span>统计纯本地离线 · 配额零凭据按需直查</span>
+              <span data-i18n="hero.fact3">统计纯本地离线 · 配额零凭据按需直查</span>
             </li>
           </ul>
         </div>
 
-        <!-- HERO INTERACTIVE SHOWCASE (Rule 4 Hero Card #1 + Rule 5 Water-Droplet Switcher + Rule 6 0.20s Zoom) -->
+        <!-- HERO INTERACTIVE SHOWCASE -->
         <div id="showcase" class="showcase reveal">
           <div class="showcase-bar">
-            <div class="droplet-segmented prism-glass-pill" id="hero-switcher" role="tablist" aria-label="实机主题切换">
+            <div
+              class="droplet-segmented prism-glass-pill"
+              id="hero-switcher"
+              role="tablist"
+              aria-label="实机主题切换"
+              data-i18n-aria="showcase.switcherAria"
+            >
               <span class="water-thumb" aria-hidden="true"></span>
               <button
                 type="button"
@@ -184,6 +270,7 @@
                 role="tab"
                 aria-selected="true"
                 data-shot-tab="light"
+                data-i18n="showcase.tabLight"
               >
                 日光全景 · 浅色玻璃
               </button>
@@ -193,13 +280,14 @@
                 role="tab"
                 aria-selected="false"
                 data-shot-tab="dark"
+                data-i18n="showcase.tabDark"
               >
                 暗夜全景 · Obsidian Mica
               </button>
             </div>
 
             <p class="showcase-caption" id="showcase-caption">
-              使用统计全景：6 大来源水滴切换、39.54 亿累计消耗、$1,119 估算成本与 5 档青绿年度热力图
+              使用统计全景：水滴胶囊双视图、6 大来源切换、55.28 亿累计消耗与 5 档青绿年度热力图
             </p>
           </div>
 
@@ -209,33 +297,41 @@
             role="button"
             tabindex="0"
             data-zoom-src="./assets/preview-light.jpg"
-            data-zoom-title="TokenBoxes · 日光全景（全量累计 + 年度热力图）"
-            data-zoom-desc="左上角 6 家来源图标一键切换；主卡清晰汇总 3,953,631,506 真实消耗与 89% 缓存命中率，底部按四分位 5 档着色呈现近一年编码活跃度。"
+            data-zoom-title=""
+            data-zoom-desc=""
             aria-label="点击原位放大查看实机高清截图"
+            data-i18n-aria="showcase.stageAria"
           >
             <div class="stage-frame prism-glass-inner">
               <img
-                src="./assets/preview-light.jpg"
-                alt="TokenBoxes 浅色日光主题全窗实机截图，显示六大来源图标、39.54 亿累计用量与近一年五档热力图"
+                src=""
+                data-src-zh="./assets/preview-light.jpg"
+                data-src-en="./assets/preview-light-en.jpg"
+                data-i18n-alt="showcase.altLight"
+                alt="TokenBoxes 浅色日光主题全窗实机截图"
                 class="stage-img is-active"
                 data-shot-img="light"
-                width="1024"
-                height="881"
+                width="1470"
+                height="1251"
               />
               <img
-                src="./assets/preview-dark.jpg"
-                alt="TokenBoxes 深色暗夜主题全窗实机截图，显示 Obsidian Mica 玻璃质感与五档热力图"
+                src=""
+                data-src-zh="./assets/preview-dark.jpg"
+                data-src-en="./assets/preview-dark-en.jpg"
+                data-i18n-alt="showcase.altDark"
+                alt="TokenBoxes 深色暗夜主题全窗实机截图"
                 class="stage-img"
                 data-shot-img="dark"
-                width="1024"
-                height="881"
+                loading="lazy"
+                width="1470"
+                height="1251"
               />
               <span class="zoom-chip" aria-hidden="true">
                 <svg viewBox="0 0 24 24">
                   <circle cx="11" cy="11" r="6.5" />
                   <path d="m20 20-4.2-4.2M11 8v6M8 11h6" />
                 </svg>
-                <span>点击 0.20s 原位放大细看</span>
+                <span data-i18n="showcase.zoomChip">点击 0.20s 原位放大细看</span>
               </span>
             </div>
           </div>
@@ -245,9 +341,9 @@
       <!-- NEW v1.0.0 FEATURE: REAL-TIME ACCOUNT QUOTA VIEW -->
       <section id="quota" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">v1.0.0 全新「用量情况」视图</p>
-          <h2>账户还剩多少额度，切一下胶囊就看清</h2>
-          <p class="section-desc">
+          <p class="section-kicker" data-i18n="quota.kicker">v1.0.0 全新「用量情况」视图</p>
+          <h2 data-i18n="quota.title">账户还剩多少额度，切一下胶囊就看清</h2>
+          <p class="section-desc" data-i18n-html="quota.descHtml">
             顶栏水滴胶囊一键从「使用统计」切至「用量情况」：实时掌握 <strong>Codex</strong> 与
             <strong>Antigravity</strong> 的 5 小时与每周窗口水位、精确重置倒计时与订阅档位。
           </p>
@@ -262,6 +358,7 @@
                   id="quota-switcher"
                   role="tablist"
                   aria-label="切换配额页浅色或深色截图"
+                  data-i18n-aria="quota.switcherAria"
                 >
                   <span class="water-thumb" aria-hidden="true"></span>
                   <button
@@ -270,6 +367,7 @@
                     role="tab"
                     aria-selected="true"
                     data-quota-tab="light"
+                    data-i18n="quota.tabLight"
                   >
                     日光浅色
                   </button>
@@ -279,6 +377,7 @@
                     role="tab"
                     aria-selected="false"
                     data-quota-tab="dark"
+                    data-i18n="quota.tabDark"
                   >
                     暗夜 Mica
                   </button>
@@ -294,13 +393,17 @@
                 role="button"
                 tabindex="0"
                 data-zoom-src="./assets/quota-light.jpg"
-                data-zoom-title="用量情况 · Codex 与 Antigravity 实时账户配额（日光浅色）"
-                data-zoom-desc="顶部水滴胶囊切换至「用量情况」；Codex Plus 展示 5 小时窗口 46% 剩余与 7 天周窗口 92% 剩余，Antigravity 按 Gemini Models 与 Claude and GPT models 分组展示双窗口水位及精确重置倒计时。"
+                data-zoom-title=""
+                data-zoom-desc=""
                 aria-label="点击原位放大查看用量情况实机截图"
+                data-i18n-aria="quota.stageAria"
               >
                 <img
-                  src="./assets/quota-light.jpg"
-                  alt="TokenBoxes 用量情况浅色实机截图：展示 Codex Plus 5 小时 46% 剩余、7 天 92% 剩余，以及 Antigravity Gemini Models 与 Claude and GPT models 的双窗口实时配额"
+                  src=""
+                  data-src-zh="./assets/quota-light.jpg"
+                  data-src-en="./assets/quota-light-en.jpg"
+                  data-i18n-alt="quota.altLight"
+                  alt="TokenBoxes 用量情况浅色实机截图"
                   class="stage-img is-active"
                   data-quota-img="light"
                   loading="lazy"
@@ -308,8 +411,11 @@
                   height="1284"
                 />
                 <img
-                  src="./assets/quota-dark.jpg"
-                  alt="TokenBoxes 用量情况深色暗夜实机截图：Obsidian Mica 玻璃卡片呈现 Codex 与 Antigravity 实时剩余配额与重置倒计时"
+                  src=""
+                  data-src-zh="./assets/quota-dark.jpg"
+                  data-src-en="./assets/quota-dark-en.jpg"
+                  data-i18n-alt="quota.altDark"
+                  alt="TokenBoxes 用量情况深色暗夜实机截图"
                   class="stage-img"
                   data-quota-img="dark"
                   loading="lazy"
@@ -321,7 +427,7 @@
                     <circle cx="11" cy="11" r="6.5" />
                     <path d="m20 20-4.2-4.2M11 8v6M8 11h6" />
                   </svg>
-                  <span>点击放大</span>
+                  <span data-i18n="quota.zoomChip">点击放大</span>
                 </span>
               </div>
             </div>
@@ -335,8 +441,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h3>零凭据直查 · 绝不读取 auth.json</h3>
-                  <p>
+                  <h3 data-i18n="quota.p1Title">零凭据直查 · 绝不读取 auth.json</h3>
+                  <p data-i18n-html="quota.p1DescHtml">
                     不碰本地账号密码或 OAuth Token：Codex 自动发现 Desktop / CLI / VS Code &amp; Cursor
                     扩展内置的 <code>codex.exe</code> 走官方 <code>app-server</code> 协议；Antigravity
                     直接调用本机已登录的 <code>agy</code> CLI，安全又省心。
@@ -352,8 +458,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h3>按需拉取 · 5 分钟缓存 · 独立异步刷新</h3>
-                  <p>
+                  <h3 data-i18n="quota.p2Title">按需拉取 · 5 分钟缓存 · 独立异步刷新</h3>
+                  <p data-i18n-html="quota.p2DescHtml">
                     平时停留在「使用统计」页零联网、零额外进程开销；切到「用量情况」先秒出本地缓存，再按来源并发刷新并每
                     5 分钟自动更新，Codex 先出结果绝不被慢速查询阻塞。
                   </p>
@@ -368,8 +474,8 @@
                   </svg>
                 </div>
                 <div>
-                  <h3>离线快照兜底 &amp; API Key 中性识别</h3>
-                  <p>
+                  <h3 data-i18n="quota.p3Title">离线快照兜底 &amp; API Key 中性识别</h3>
+                  <p data-i18n-html="quota.p3DescHtml">
                     断网或未找到 <code>codex.exe</code> 时，自动回退读取本地会话日志中的最新
                     <code>rate_limits</code> 快照并标注已重置窗口；纯 API Key
                     按量模式则以温和中性提示说明，绝不误报红错。
@@ -384,14 +490,14 @@
       <!-- VISUALS, MODEL CHARTS & COLLAPSIBLE CLASSIC VIEWS -->
       <section id="visuals" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">分模型洞察 · 自适应多维图表</p>
-          <h2>哪个模型烧了最多 Token，每小时波峰一目了然</h2>
-          <p class="section-desc">
+          <p class="section-kicker" data-i18n="visuals.kicker">分模型洞察 · 自适应多维图表</p>
+          <h2 data-i18n="visuals.title">哪个模型烧了最多 Token，每小时波峰一目了然</h2>
+          <p class="section-desc" data-i18n-html="visuals.descHtml">
             全新加入<strong>分模型趋势折线</strong>与<strong>模型占比环形图</strong>，自动归一化同一模型的思考等级与别名；所有经典视图收纳在下方抽屉，随时展开细看。
           </p>
         </div>
 
-        <!-- Unified 3-Mode Model Charts Stage (Zero Image Bloat) -->
+        <!-- Unified 3-Mode Model Charts Stage -->
         <div class="model-stage-shell prism-glass-card pointer-glow">
           <div class="model-stage-inner prism-glass-inner">
             <div class="model-stage-top">
@@ -400,6 +506,7 @@
                 id="charts-switcher"
                 role="tablist"
                 aria-label="切换多维图表实机预览"
+                data-i18n-aria="visuals.switcherAria"
               >
                 <span class="water-thumb" aria-hidden="true"></span>
                 <button
@@ -408,6 +515,7 @@
                   role="tab"
                   aria-selected="true"
                   data-chart-tab="trends-light"
+                  data-i18n="visuals.tabTrendsLight"
                 >
                   分模型趋势 · 日光
                 </button>
@@ -417,6 +525,7 @@
                   role="tab"
                   aria-selected="false"
                   data-chart-tab="trends-dark"
+                  data-i18n="visuals.tabTrendsDark"
                 >
                   分模型趋势 · 暗夜
                 </button>
@@ -426,6 +535,7 @@
                   role="tab"
                   aria-selected="false"
                   data-chart-tab="overview"
+                  data-i18n="visuals.tabOverview"
                 >
                   年度热力 + 40 模型总览
                 </button>
@@ -441,13 +551,17 @@
               role="button"
               tabindex="0"
               data-zoom-src="./assets/model-trends-light.jpg"
-              data-zoom-title="分模型每小时用量趋势 + 模型占比环形图（日光浅色）"
-              data-zoom-desc="多条曲线对比各主力模型在不同时段的真实脉冲，悬停自动按用量降序展示浮窗明细；点击上方图例可独立显隐任意模型曲线，下方环形图与右侧列表双向联动高亮。"
+              data-zoom-title=""
+              data-zoom-desc=""
               aria-label="点击原位放大查看分模型图表实机截图"
+              data-i18n-aria="visuals.stageAria"
             >
               <img
-                src="./assets/model-trends-light.jpg"
-                alt="分模型每小时用量趋势与模型占比环形图浅色实机截图，展示 11:00 多模型悬浮明细与 2238.4 万 tokens 分布"
+                src=""
+                data-src-zh="./assets/model-trends-light.jpg"
+                data-src-en="./assets/model-trends-light-en.jpg"
+                data-i18n-alt="visuals.altTrendsLight"
+                alt="分模型每小时用量趋势与模型占比环形图浅色实机截图"
                 class="stage-img is-active"
                 data-chart-img="trends-light"
                 loading="lazy"
@@ -455,8 +569,11 @@
                 height="969"
               />
               <img
-                src="./assets/model-trends-dark.jpg"
-                alt="分模型每小时用量趋势与模型占比环形图深色实机截图，展示 Obsidian Mica 暗夜玻璃下的多模型曲线与 2191.5 万 tokens 占比"
+                src=""
+                data-src-zh="./assets/model-trends-dark.jpg"
+                data-src-en="./assets/model-trends-dark-en.jpg"
+                data-i18n-alt="visuals.altTrendsDark"
+                alt="分模型每小时用量趋势与模型占比环形图深色实机截图"
                 class="stage-img"
                 data-chart-img="trends-dark"
                 loading="lazy"
@@ -464,8 +581,11 @@
                 height="975"
               />
               <img
-                src="./assets/model-overview.jpg"
-                alt="近一年五档青绿热力图与 52.5 亿 tokens 全量模型占比环形图，展示 40 个归一化模型的消耗分布"
+                src=""
+                data-src-zh="./assets/model-overview.jpg"
+                data-src-en="./assets/model-overview-en.jpg"
+                data-i18n-alt="visuals.altOverview"
+                alt="近一年五档青绿热力图与全量模型占比环形图"
                 class="stage-img"
                 data-chart-img="overview"
                 loading="lazy"
@@ -477,33 +597,33 @@
                   <circle cx="11" cy="11" r="6.5" />
                   <path d="m20 20-4.2-4.2M11 8v6M8 11h6" />
                 </svg>
-                <span>点击 0.20s 原位放大</span>
+                <span data-i18n="visuals.zoomChip">点击 0.20s 原位放大</span>
               </span>
             </div>
 
             <div class="model-highlights">
               <div class="model-hl-item">
-                <strong>自动合并模型变体</strong>
-                <span>统一剥离思考等级（High / XHigh）与日期后缀，告别同一模型被拆散成多条碎数据。</span>
+                <strong data-i18n="visuals.hl1Title">自动合并模型变体</strong>
+                <span data-i18n="visuals.hl1Desc">统一剥离思考等级（High / XHigh）与日期后缀，告别同一模型被拆散成多条碎数据。</span>
               </div>
               <div class="model-hl-item">
-                <strong>图例点击独立显隐</strong>
-                <span>模型多达 40 个也不拥挤：默认展示主力前几名，一键展开全部或单点开关指定曲线。</span>
+                <strong data-i18n="visuals.hl2Title">图例点击独立显隐</strong>
+                <span data-i18n="visuals.hl2Desc">模型多达 40 个也不拥挤：默认展示主力前几名，一键展开全部或单点开关指定曲线。</span>
               </div>
               <div class="model-hl-item">
-                <strong>环形图双向联动</strong>
-                <span>鼠标划过右侧明细列表，左侧环形图对应扇区即时弹起高亮，占比与精确读数同步呈现。</span>
+                <strong data-i18n="visuals.hl3Title">环形图双向联动</strong>
+                <span data-i18n="visuals.hl3Desc">鼠标划过右侧明细列表，左侧环形图对应扇区即时弹起高亮，占比与精确读数同步呈现。</span>
               </div>
             </div>
           </div>
         </div>
 
-        <!-- Collapsible Classic Views Drawer (Keeps Page Focused While Preserving All Existing Shots) -->
+        <!-- Collapsible Classic Views Drawer -->
         <details class="classic-drawer prism-glass-card">
           <summary class="classic-drawer-summary tap-target">
             <div class="classic-summary-left">
-              <span class="tag-pill">更多经典实机视图</span>
-              <span>展开查看：单日每小时脉冲、多日趋势曲线与自定义日历区间拖选（3 张实机图）</span>
+              <span class="tag-pill" data-i18n="visuals.drawerBadge">更多经典实机视图</span>
+              <span data-i18n="visuals.drawerTitle">展开查看：单日每小时脉冲、多日趋势曲线与自定义日历区间拖选（3 张实机图）</span>
             </div>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
           </summary>
@@ -511,16 +631,21 @@
           <div class="classic-drawer-grid">
             <article
               class="classic-card"
+              id="classic-c1"
               role="button"
               tabindex="0"
+              data-classic-id="c1"
               data-zoom-src="./assets/chart-hourly.jpg"
-              data-zoom-title="每小时用量曲线 · 单日 0–23 时脉冲洞察"
-              data-zoom-desc="选择「今天」或任意单日时自动呈现 0–23 时平滑面积折线：实机示例单日消耗 1.91 亿 Tokens，缓存命中率高达 98%，早午双高峰一目了然。"
+              data-zoom-title=""
+              data-zoom-desc=""
             >
               <div class="classic-shot">
                 <img
-                  src="./assets/chart-hourly.jpg"
-                  alt="TokenBoxes 每小时用量平滑折线图，展示 0 到 23 时脉冲高峰与 98% 缓存命中率"
+                  src=""
+                  data-src-zh="./assets/chart-hourly.jpg"
+                  data-src-en="./assets/chart-hourly-en.jpg"
+                  data-i18n-alt="visuals.c1Alt"
+                  alt="TokenBoxes 每小时用量平滑折线图"
                   loading="lazy"
                   width="1024"
                   height="791"
@@ -528,25 +653,30 @@
               </div>
               <div class="classic-meta">
                 <div class="visual-title-row">
-                  <h3>每小时用量脉冲</h3>
-                  <span class="tag-pill">单日 0–23 时</span>
+                  <h3 data-i18n="visuals.c1Title">每小时用量脉冲</h3>
+                  <span class="tag-pill" data-i18n="visuals.c1Tag">单日 0–23 时</span>
                 </div>
-                <p>精准还原一天里各个时段的 Token 爆发波峰，一眼定位深度编码黄金窗口。</p>
+                <p data-i18n="visuals.c1Desc">精准还原一天里各个时段的 Token 爆发波峰，一眼定位深度编码黄金窗口。</p>
               </div>
             </article>
 
             <article
               class="classic-card"
+              id="classic-c2"
               role="button"
               tabindex="0"
+              data-classic-id="c2"
               data-zoom-src="./assets/chart-daily.jpg"
-              data-zoom-title="每日用量趋势 · 多日区间平滑曲线"
-              data-zoom-desc="选择近 7 天 / 14 天 / 30 天或自定义区间时自动切换逐日折线：实机示例 12/1–12/14 累计 6.32 亿 Tokens、$188 成本，12/11 峰值一目了然。"
+              data-zoom-title=""
+              data-zoom-desc=""
             >
               <div class="classic-shot">
                 <img
-                  src="./assets/chart-daily.jpg"
-                  alt="TokenBoxes 近 14 天每日用量趋势曲线，展示 6.32 亿累计用量与 92% 缓存命中率"
+                  src=""
+                  data-src-zh="./assets/chart-daily.jpg"
+                  data-src-en="./assets/chart-daily-en.jpg"
+                  data-i18n-alt="visuals.c2Alt"
+                  alt="TokenBoxes 近 14 天每日用量趋势曲线"
                   loading="lazy"
                   width="1024"
                   height="791"
@@ -554,25 +684,30 @@
               </div>
               <div class="classic-meta">
                 <div class="visual-title-row">
-                  <h3>每日用量连续趋势</h3>
-                  <span class="tag-pill">近 7 / 14 / 30 天</span>
+                  <h3 data-i18n="visuals.c2Title">每日用量连续趋势</h3>
+                  <span class="tag-pill" data-i18n="visuals.c2Tag">近 7 / 14 / 30 天</span>
                 </div>
-                <p>连续追踪多日消耗与估算账单波动，悬停节点即可查看当天精确读数。</p>
+                <p data-i18n="visuals.c2Desc">连续追踪多日消耗与估算账单波动，悬停节点即可查看当天精确读数。</p>
               </div>
             </article>
 
             <article
               class="classic-card"
+              id="classic-c3"
               role="button"
               tabindex="0"
+              data-classic-id="c3"
               data-zoom-src="./assets/calendar-picker.jpg"
-              data-zoom-title="灵活日期范围与日历区间拖选"
-              data-zoom-desc="支持全部 / 今天 / 近 7 天 / 近 14 天 / 近 30 天快捷档位，也可在月历上自由点选起止日期；勾选「结束日期自动跟随今天」后每天打开自动滚动更新。"
+              data-zoom-title=""
+              data-zoom-desc=""
             >
               <div class="classic-shot classic-shot-cal">
                 <img
-                  src="./assets/calendar-picker.jpg"
-                  alt="TokenBoxes 自定义日历区间选择面板截图，显示 12 月 1 日至 14 日选中区间及本地记录范围"
+                  src=""
+                  data-src-zh="./assets/calendar-picker.jpg"
+                  data-src-en="./assets/calendar-picker-en.jpg"
+                  data-i18n-alt="visuals.c3Alt"
+                  alt="TokenBoxes 自定义日历区间选择面板截图"
                   loading="lazy"
                   width="630"
                   height="789"
@@ -580,10 +715,10 @@
               </div>
               <div class="classic-meta">
                 <div class="visual-title-row">
-                  <h3>日历区间自由拖选</h3>
-                  <span class="tag-pill">跟随今天</span>
+                  <h3 data-i18n="visuals.c3Title">日历区间自由拖选</h3>
+                  <span class="tag-pill" data-i18n="visuals.c3Tag">跟随今天</span>
                 </div>
-                <p>快捷预设之外支持月历点选任意区间，勾选自动跟随今天即可每日自动滚动统计。</p>
+                <p data-i18n="visuals.c3Desc">快捷预设之外支持月历点选任意区间，勾选自动跟随今天即可每日自动滚动统计。</p>
               </div>
             </article>
           </div>
@@ -598,8 +733,8 @@
                   <path d="M13 3 4 14h7l-1 7 9-11h-7l1-7Z" />
                 </svg>
               </div>
-              <h3>Tauri 2 + Rust 原生内核 · 5.5 MB 秒开</h3>
-              <p>
+              <h3 data-i18n="visuals.eng1Title">Tauri 2 + Rust 原生内核 · 5.5 MB 秒开</h3>
+              <p data-i18n-html="visuals.eng1DescHtml">
                 告别 Electron 83 MB 大包与自解压等待：v1.0.0 体积骤降至 <strong>约 5.5 MB</strong>，复用系统
                 Edge WebView2，内置 <code>rayon</code> 六源并行扫盘与 <code>rusqlite</code> 只读引擎，内存直降数倍。
               </p>
@@ -614,8 +749,8 @@
                   <path d="M4 12c0 1.9 3.6 3.5 8 3.5s8-1.6 8-3.5M4 16.5C4 18.4 7.6 20 12 20s8-1.6 8-3.5" />
                 </svg>
               </div>
-              <h3>增量持久化账本 · 0.x 无缝升级</h3>
-              <p>
+              <h3 data-i18n="visuals.eng2Title">增量持久化账本 · 0.x 无缝升级</h3>
+              <p data-i18n-html="visuals.eng2DescHtml">
                 聚合结果原子写入 <code class="selectable-body">%LOCALAPPDATA%\TokenBoxes\usage-ledger.json</code>：
                 原日志被工具清理时自动并入历史归档不丢不重；从 0.x 旧版升级直接无缝接管全部数据。
               </p>
@@ -630,8 +765,8 @@
                   <path d="M8.5 20h7M12 17v3" />
                 </svg>
               </div>
-              <h3>系统托盘常驻 · 液态交互打磨</h3>
-              <p>
+              <h3 data-i18n="visuals.eng3Title">系统托盘常驻 · 液态交互打磨</h3>
+              <p data-i18n="visuals.eng3Desc">
                 点击最小化隐入系统托盘、左键即刻唤回、默认单实例防多开；搭配水滴表面张力胶囊、清透高亮水晶工具栏与无割裂羽化吸顶顶栏，像系统原生桌面件一样顺手。
               </p>
             </div>
@@ -639,12 +774,12 @@
         </div>
       </section>
 
-      <!-- SIX DATA SOURCES (80% Clean Neutral Glass Cards) -->
+      <!-- SIX DATA SOURCES -->
       <section id="sources" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">六大来源并行聚合</p>
-          <h2>打开即读，无需配置 API Key 或导入日志</h2>
-          <p class="section-desc">
+          <p class="section-kicker" data-i18n="sources.kicker">六大来源并行聚合</p>
+          <h2 data-i18n="sources.title">打开即读，无需配置 API Key 或导入日志</h2>
+          <p class="section-desc" data-i18n="sources.desc">
             Rust 多线程自动扫描本机 6 款主流 AI 编程工具的日志与本地数据库，所有路径均支持环境变量重定向；点击左上角图标即可切全部汇总或单工具下钻。
           </p>
         </div>
@@ -664,7 +799,7 @@
                 <span class="source-env">CLAUDE_CONFIG_DIR</span>
               </div>
               <h3>Claude Code</h3>
-              <p>流式记录去重与主/子会话链识别，完整拆分缓存写入与缓存读取。</p>
+              <p data-i18n="sources.claudeDesc">流式记录去重与主/子会话链识别，完整拆分缓存写入与缓存读取。</p>
               <code class="selectable-body">~/.claude/projects/**/*.jsonl</code>
             </div>
           </article>
@@ -681,10 +816,10 @@
                     />
                   </svg>
                 </div>
-                <span class="source-badge-new">支持实时配额</span>
+                <span class="source-badge-new" data-i18n="sources.liveQuota">支持实时配额</span>
               </div>
               <h3>Codex</h3>
-              <p>单调累计差分与会话重置自动校准；「用量情况」支持实时查 5h / 7d 窗口与本地快照兜底。</p>
+              <p data-i18n="sources.codexDesc">单调累计差分与会话重置自动校准；「用量情况」支持实时查 5h / 7d 窗口与本地快照兜底。</p>
               <code class="selectable-body">~/.codex/sessions/**/*.jsonl</code>
             </div>
           </article>
@@ -695,10 +830,12 @@
                 <div class="source-icon-box">
                   <img src="./assets/antigravity.svg" alt="" />
                 </div>
-                <span class="source-badge-new">支持实时配额</span>
+                <span class="source-badge-new" data-i18n="sources.liveQuota">支持实时配额</span>
               </div>
               <h3>Antigravity</h3>
-              <p>手写 Protobuf 直读本地会话库并计入思考 Token；接入 <code>agy</code> CLI 实时查看分组配额。</p>
+              <p data-i18n-html="sources.agyDescHtml">
+                手写 Protobuf 直读本地会话库并计入思考 Token；接入 <code>agy</code> CLI 实时查看分组配额。
+              </p>
               <code class="selectable-body">~/.gemini/antigravity*/conversations/**/*.db</code>
             </div>
           </article>
@@ -709,10 +846,10 @@
                 <div class="source-icon-box">
                   <img src="./assets/zcode.png" alt="" class="icon-rounded" />
                 </div>
-                <span class="source-env">SQLite 只读</span>
+                <span class="source-env" data-i18n="sources.sqliteReadonly">SQLite 只读</span>
               </div>
               <h3>Zcode</h3>
-              <p>零侵入直连本地 SQLite 的 model_usage 表，感知 WAL 增量变更。</p>
+              <p data-i18n="sources.zcodeDesc">零侵入直连本地 SQLite 的 model_usage 表，感知 WAL 增量变更。</p>
               <code class="selectable-body">~/.zcode/cli/db/db.sqlite</code>
             </div>
           </article>
@@ -726,7 +863,7 @@
                 <span class="source-env">DSH_HOME · zstd</span>
               </div>
               <h3>DeepSeek Harness</h3>
-              <p>原生支持多帧 zstd 压缩会话日志流式解压与尾帧容错，支持 DSH_HOME 重定向。</p>
+              <p data-i18n="sources.dshDesc">原生支持多帧 zstd 压缩会话日志流式解压与尾帧容错，支持 DSH_HOME 重定向。</p>
               <code class="selectable-body">~/.dsh/sessions/session.v*.jsonl(.zstd)</code>
             </div>
           </article>
@@ -740,19 +877,19 @@
                 <span class="source-env">WORKBUDDY_CONFIG_DIR</span>
               </div>
               <h3>WorkBuddy</h3>
-              <p>自动扫描项目日志并兼容 ~/.workbuddy-ai，支持 WORKBUDDY_CONFIG_DIR 覆盖。</p>
+              <p data-i18n="sources.wbDesc">自动扫描项目日志并兼容 ~/.workbuddy-ai，支持 WORKBUDDY_CONFIG_DIR 覆盖。</p>
               <code class="selectable-body">~/.workbuddy/projects/**/*.jsonl</code>
             </div>
           </article>
         </div>
       </section>
 
-      <!-- ACCOUNTING & BREATHING DATA (Rule 4 Hero Card #2 + Rule 5 Droplet + Rule 9 Odometer & Meniscus Cup) -->
+      <!-- ACCOUNTING & BREATHING DATA -->
       <section id="accounting" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">透明口径 · 离线成本估算</p>
-          <h2>拒绝重复计费，每一分缓存收益都能算清楚</h2>
-          <p class="section-desc">
+          <p class="section-kicker" data-i18n="accounting.kicker">透明口径 · 离线成本估算</p>
+          <h2 data-i18n="accounting.title">拒绝重复计费，每一分缓存收益都能算清楚</h2>
+          <p class="section-desc" data-i18n-html="accounting.descHtml">
             各家工具原始日志里的 <code>input_tokens</code> 往往混含缓存字段，直接累加会虚高。TokenBoxes 按统一口径拆解四项指标，并内置 250+ 模型官方单价表离线算账。
           </p>
         </div>
@@ -761,12 +898,13 @@
           <div class="accounting-grid prism-glass-inner">
             <div class="accounting-left">
               <div class="accounting-head">
-                <span class="mini-label">实时口径演练（数据取自实机截图）</span>
+                <span class="mini-label" data-i18n="accounting.miniLabel">实时口径演练（数据取自实机截图）</span>
                 <div
                   class="droplet-segmented droplet-compact prism-glass-pill"
                   id="scenario-switcher"
                   role="tablist"
                   aria-label="选择实机统计场景"
+                  data-i18n-aria="accounting.switcherAria"
                 >
                   <span class="water-thumb" aria-hidden="true"></span>
                   <button
@@ -775,10 +913,18 @@
                     role="tab"
                     aria-selected="true"
                     data-scenario="all"
+                    data-i18n="accounting.tabAll"
                   >
                     全部累计
                   </button>
-                  <button type="button" class="seg-pill tap-target" role="tab" aria-selected="false" data-scenario="day">
+                  <button
+                    type="button"
+                    class="seg-pill tap-target"
+                    role="tab"
+                    aria-selected="false"
+                    data-scenario="day"
+                    data-i18n="accounting.tabDay"
+                  >
                     单日冲刺
                   </button>
                   <button
@@ -787,6 +933,7 @@
                     role="tab"
                     aria-selected="false"
                     data-scenario="fortnight"
+                    data-i18n="accounting.tabFortnight"
                   >
                     近 14 天
                   </button>
@@ -795,43 +942,43 @@
 
               <div class="formula-hero">
                 <div class="formula-main">
-                  <span class="formula-k">真实消耗 Tokens</span>
-                  <strong class="kpi-odometer" id="acc-total">3,953,631,506</strong>
-                  <span class="formula-sub" id="acc-total-approx">约 39.54 亿 · 估算总成本 $1,119</span>
+                  <span class="formula-k" data-i18n="accounting.heroLabel">真实消耗 Tokens</span>
+                  <strong class="kpi-odometer" id="acc-total">5,528,138,120</strong>
+                  <span class="formula-sub" id="acc-total-approx">约 55.28 亿 · 估算总成本 $1,634</span>
                 </div>
               </div>
 
               <div class="formula-parts">
                 <div class="part-box">
-                  <span>新输入（真正发给模型）</span>
-                  <strong class="kpi-odometer" id="acc-input">4.16 亿</strong>
+                  <span data-i18n="accounting.partInput">新输入（真正发给模型）</span>
+                  <strong class="kpi-odometer" id="acc-input">5.16 亿</strong>
                 </div>
                 <div class="part-box">
-                  <span>缓存命中（读缓存复用）</span>
-                  <strong class="kpi-odometer" id="acc-cache">35.17 亿</strong>
+                  <span data-i18n="accounting.partCache">缓存命中（读缓存复用）</span>
+                  <strong class="kpi-odometer" id="acc-cache">49.86 亿</strong>
                 </div>
                 <div class="part-box">
-                  <span>输出（含思考过程）</span>
-                  <strong class="kpi-odometer" id="acc-output">2045.85 万</strong>
+                  <span data-i18n="accounting.partOutput">输出（含思考过程）</span>
+                  <strong class="kpi-odometer" id="acc-output">2635.51 万</strong>
                 </div>
                 <div class="part-box">
-                  <span>估算美元成本</span>
-                  <strong class="kpi-odometer" id="acc-cost">$1,119</strong>
+                  <span data-i18n="accounting.partCost">估算美元成本</span>
+                  <strong class="kpi-odometer" id="acc-cost">$1,634</strong>
                 </div>
               </div>
 
               <div class="formula-note">
-                <p>
+                <p data-i18n-html="accounting.formulaNoteHtml">
                   <strong>真实消耗</strong> = 新输入 + 缓存写入 + 缓存命中 + 输出；<strong>缓存命中率</strong> =
                   缓存命中 ÷ 全部输入。未内置单价的模型清晰标注「未定价」，绝不胡乱估算。
                 </p>
               </div>
             </div>
 
-            <!-- Rule 9: Meniscus Liquid Glass Cup (Breathing Data Component) -->
+            <!-- Rule 9: Meniscus Liquid Glass Cup -->
             <div class="accounting-right">
               <div class="meniscus-card">
-                <div class="meniscus-cup" aria-label="缓存命中率液面指示杯">
+                <div class="meniscus-cup" aria-label="缓存命中率液面指示杯" data-i18n-aria="accounting.cupAria">
                   <svg viewBox="0 0 180 220" class="meniscus-svg" aria-hidden="true">
                     <defs>
                       <clipPath id="cup-clip">
@@ -849,7 +996,7 @@
                     </defs>
 
                     <g clip-path="url(#cup-clip)">
-                      <g class="meniscus-level" id="meniscus-level" style="transform: translateY(22px)">
+                      <g class="meniscus-level" id="meniscus-level" style="transform: translateY(20px)">
                         <path
                           class="wave-back"
                           fill="url(#wave-back-grad)"
@@ -870,7 +1017,6 @@
                       </g>
                     </g>
 
-                    <!-- Glass Vessel Rim & Specular Highlight -->
                     <rect
                       x="18"
                       y="14"
@@ -885,12 +1031,12 @@
                   </svg>
 
                   <div class="meniscus-readout">
-                    <span class="meniscus-label">缓存命中率</span>
-                    <strong class="kpi-odometer" id="acc-hit-rate">89%</strong>
+                    <span class="meniscus-label" data-i18n="accounting.cupLabel">缓存命中率</span>
+                    <strong class="kpi-odometer" id="acc-hit-rate">91%</strong>
                   </div>
                 </div>
                 <p class="meniscus-caption" id="acc-hit-caption">
-                  全年累计 89% 输入命中缓存，显著压缩长上下文对话的真实支出。
+                  全年累计 91% 输入命中缓存，显著压缩长上下文对话的真实支出。
                 </p>
               </div>
             </div>
@@ -898,15 +1044,15 @@
         </div>
       </section>
 
-      <!-- DOWNLOAD + AI ONE-CLICK DEPLOY + DEVELOPER CLI (Rule 7 Flight Droplet + Rule 8 Sparkle Stamp) -->
+      <!-- DOWNLOAD + AI ONE-CLICK DEPLOY + DEVELOPER CLI -->
       <section id="download" class="section container reveal">
         <div class="download-shell prism-glass-card pointer-glow">
           <div class="download-grid prism-glass-inner">
             <div class="download-left">
-              <p class="section-kicker">三种方式快速上手</p>
-              <h2>双击 5.5 MB 便携版即用，或交给 AI 助手部署</h2>
-              <p class="section-desc">
-                普通用户推荐直接下载 GitHub Releases 最新 <code>v1.0.0</code> Rust 原生便携版
+              <p class="section-kicker" data-i18n="download.kicker">三种方式快速上手</p>
+              <h2 data-i18n="download.title">双击 5.5 MB 便携版即用，或交给 AI 助手部署</h2>
+              <p class="section-desc" data-i18n-html="download.descHtml">
+                普通用户推荐直接下载 GitHub Releases 最新 <code data-release-tag>v1.0.0</code> Rust 原生便携版
                 <code>.exe</code>（免安装、不写注册表、附 SHA-256 校验）；也支持把提示词发给任意 AI 助手代劳，或本地克隆源码调试与编译。
               </p>
 
@@ -921,7 +1067,7 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true">
                     <path d="M12 3v12m0 0-4.5-4.5M12 15l4.5-4.5M4 17v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2" />
                   </svg>
-                  <span>下载 <span data-release-tag>v1.0.0</span> 便携版</span>
+                  <span><span data-i18n="download.ctaPrefix">下载 </span><span data-release-tag>v1.0.0</span><span data-i18n="download.ctaSuffix"> 便携版</span></span>
                 </a>
                 <a
                   class="btn-glass btn-lg tap-target pressable"
@@ -929,12 +1075,13 @@
                   target="_blank"
                   rel="noopener noreferrer"
                   data-release-page
+                  data-i18n="download.openReleases"
                 >
                   打开 Releases 页面
                 </a>
               </div>
 
-              <p class="release-note" id="release-note">
+              <p class="release-note" id="release-note" data-i18n="download.releaseNoteDefault">
                 支持 Windows 10 / 11（复用系统预装 Edge WebView2）· 单文件便携版约 5.5 MB · 首次运行若 Windows
                 SmartScreen 提示「已保护你的电脑」，点「更多信息 → 仍要运行」即可。
               </p>
@@ -944,34 +1091,38 @@
               <div id="ai-deploy" class="code-card">
                 <div class="code-head">
                   <div class="code-title">
-                    <span class="tag-pill tag-emerald">推荐</span>
-                    <span>发给你的 AI 助手一键部署（豆包 / DeepSeek / Cursor / Claude Code 等）</span>
+                    <span class="tag-pill tag-emerald" data-i18n="download.recBadge">推荐</span>
+                    <span data-i18n="download.aiTitle">发给你的 AI 助手一键部署（豆包 / DeepSeek / Cursor / Claude Code 等）</span>
                   </div>
                   <button
                     type="button"
                     class="copy-btn tap-target pressable"
                     data-copy-target="ai-prompt-text"
                     data-copy-label="AI 一键部署提示词"
+                    data-i18n="download.copyPromptBtn"
+                    data-i18n-copy-label="download.copyPromptLabel"
                   >
                     复制提示词
                   </button>
                 </div>
-                <pre id="ai-prompt-text" class="selectable-body"><code>帮我部署 TokenBoxes：从 https://github.com/lhe-hl/TokenBoxes/releases 下载最新的便携版 exe 并运行；如果你有命令行权限，也可以 clone 该仓库到本地后 npm install &amp;&amp; npm run dev 启动开发版。仓库 README 里有前端调试和 Rust 桌面端的完整构建说明。</code></pre>
+                <pre id="ai-prompt-text" class="selectable-body"><code data-i18n="download.aiPrompt">帮我部署 TokenBoxes：从 https://github.com/lhe-hl/TokenBoxes/releases 下载最新的便携版 exe 并运行；如果你有命令行权限，也可以 clone 该仓库到本地后 npm install &amp;&amp; npm run dev 启动开发版。仓库 README 里有前端调试和 Rust 桌面端的完整构建说明。</code></pre>
               </div>
 
               <div class="code-card">
                 <div class="code-head">
-                  <span>开发者本地源码调试 / Rust 原生构建（Node ≥ 22.5 · 可选 Rust stable）</span>
+                  <span data-i18n="download.cliTitle">开发者本地源码调试 / Rust 原生构建（Node ≥ 22.5 · 可选 Rust stable）</span>
                   <button
                     type="button"
                     class="copy-btn tap-target pressable"
                     data-copy-target="cli-commands"
                     data-copy-label="本地开发与构建命令"
+                    data-i18n="download.copyCliBtn"
+                    data-i18n-copy-label="download.copyCliLabel"
                   >
                     复制命令
                   </button>
                 </div>
-                <pre id="cli-commands" class="selectable-body"><code>git clone https://github.com/lhe-hl/TokenBoxes.git
+                <pre id="cli-commands" class="selectable-body"><code data-i18n="download.cliCommands">git clone https://github.com/lhe-hl/TokenBoxes.git
 cd TokenBoxes
 npm install
 npm run dev      # 前端开发（Vite 1212 + Electron 预览）
@@ -985,17 +1136,17 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
       <!-- CONCISE FAQ -->
       <section id="faq" class="section container reveal">
         <div class="section-head">
-          <p class="section-kicker">常见问题</p>
-          <h2>你可能会关心的 6 个细节</h2>
+          <p class="section-kicker" data-i18n="faq.kicker">常见问题</p>
+          <h2 data-i18n="faq.title">你可能会关心的 6 个细节</h2>
         </div>
 
         <div class="faq-grid">
           <details class="faq-item prism-glass-card" open>
             <summary class="tap-target">
-              <span>从 0.x Electron 旧版升级到 1.0 Rust 版，历史数据还在吗？</span>
+              <span data-i18n="faq.q1">从 0.x Electron 旧版升级到 1.0 Rust 版，历史数据还在吗？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n-html="faq.a1Html">
               完全保留。1.0 沿用同一套 <code>%LOCALAPPDATA%\TokenBoxes\usage-ledger.json</code> 与
               <code>quota-cache.json</code> 格式；原工具自动清理旧日志时历史也会自动并入归档，不丢失也不重复计数。
             </p>
@@ -1003,10 +1154,10 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
 
           <details class="faq-item prism-glass-card" open>
             <summary class="tap-target">
-              <span>「用量情况」查配额会读取我的账号密码或 Token 吗？</span>
+              <span data-i18n="faq.q2">「用量情况」查配额会读取我的账号密码或 Token 吗？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n-html="faq.a2Html">
               不会。TokenBoxes 不读取任何 <code>auth.json</code> 或 Cookie；仅在你切到「用量情况」时按需调用本机已装好的
               <code>codex.exe</code> 与 <code>agy</code> CLI 查询官方配额，平时停留在「使用统计」页全程零联网。
             </p>
@@ -1014,10 +1165,10 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
 
           <details class="faq-item prism-glass-card">
             <summary class="tap-target">
-              <span>为什么某一项配额显示「API Key 模式」或「未检测到 agy CLI」？</span>
+              <span data-i18n="faq.q3">为什么某一项配额显示「API Key 模式」或「未检测到 agy CLI」？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n-html="faq.a3Html">
               Codex 的 5 小时 / 周窗口仅对 ChatGPT 订阅账号生效，API Key 按量模式本身无周期配额；Antigravity
               实时配额依赖本机安装并登录 <code>agy</code> CLI（纯桌面端未内置 CLI 时不影响正常统计本地 Token 用量）。
             </p>
@@ -1025,10 +1176,10 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
 
           <details class="faq-item prism-glass-card">
             <summary class="tap-target">
-              <span>为什么 1.0 体积只有 5.5 MB？运行需要额外装环境吗？</span>
+              <span data-i18n="faq.q4">为什么 1.0 体积只有 5.5 MB？运行需要额外装环境吗？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n="faq.a4">
               1.0 采用 Tauri 2 + Rust 原生内核，不再内嵌整套 Chromium 与 Node 运行时，直接复用 Windows 10 / 11
               系统自带的 Edge WebView2，双击单文件即可秒开。
             </p>
@@ -1036,10 +1187,10 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
 
           <details class="faq-item prism-glass-card">
             <summary class="tap-target">
-              <span>为什么某个来源显示「未检测到本地记录」？</span>
+              <span data-i18n="faq.q5">为什么某个来源显示「未检测到本地记录」？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n-html="faq.a5Html">
               说明本机尚未安装该工具或还未产生过对话日志，属正常现象。如果你把工具目录改到了自定义路径，可通过环境变量（如
               <code>CLAUDE_CONFIG_DIR</code>、<code>CODEX_HOME</code>、<code>DSH_HOME</code>）指向实际位置。
             </p>
@@ -1047,10 +1198,10 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
 
           <details class="faq-item prism-glass-card">
             <summary class="tap-target">
-              <span>估算成本和官方账单会完全一模一样吗？</span>
+              <span data-i18n="faq.q6">估算成本和官方账单会完全一模一样吗？</span>
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m6 9 6 6 6-6" /></svg>
             </summary>
-            <p class="faq-body">
+            <p class="faq-body" data-i18n="faq.a6">
               成本基于本机日志与内置的各模型参考官方每百万 Token 单价离线估算；由于各平台缓存阶梯折扣或中转计费口径可能存在细微差异，结果供日常开销监控参考。
             </p>
           </details>
@@ -1061,15 +1212,15 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
     <footer class="footer container">
       <div class="footer-left">
         <img src="./assets/logo.png" alt="" class="footer-logo" />
-        <span>TokenBoxes · Tauri 2 + Rust 轻量 Windows AI Token 用量与配额小组件</span>
+        <span data-i18n="footer.desc">TokenBoxes · Tauri 2 + Rust 轻量 Windows AI Token 用量与配额小组件</span>
       </div>
       <div class="footer-links">
-        <button type="button" class="footer-action pressable" id="replay-splash">重播棱镜开屏</button>
+        <button type="button" class="footer-action pressable" id="replay-splash" data-i18n="footer.replaySplash">重播棱镜开屏</button>
         <a href="https://github.com/lhe-hl/TokenBoxes" target="_blank" rel="noopener noreferrer">GitHub</a>
         <a href="https://github.com/lhe-hl/TokenBoxes/releases" target="_blank" rel="noopener noreferrer" data-release-page>
           Releases
         </a>
-        <a href="https://github.com/lhe-hl/TokenBoxes/issues" target="_blank" rel="noopener noreferrer">反馈建议</a>
+        <a href="https://github.com/lhe-hl/TokenBoxes/issues" target="_blank" rel="noopener noreferrer" data-i18n="footer.issues">反馈建议</a>
       </div>
     </footer>
 
@@ -1085,7 +1236,7 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
         <div class="detail-inner-content prism-glass-inner">
           <div class="detail-header">
             <div>
-              <h3 id="detail-title">实机高清预览</h3>
+              <h3 id="detail-title" data-i18n="lightbox.defaultTitle">实机高清预览</h3>
               <p id="detail-desc"></p>
             </div>
             <button
@@ -1093,6 +1244,7 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
               class="icon-pill tap-target pressable"
               id="detail-close"
               aria-label="关闭高清预览"
+              data-i18n-aria="lightbox.closeAria"
             >
               <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6 18 18M18 6 6 18" /></svg>
             </button>
@@ -1111,6 +1263,7 @@ npm run build &amp;&amp; cargo build --manifest-path src-tauri/Cargo.toml --rele
       <span class="done-stamp-pill" id="snack-stamp">完成于 00:00</span>
     </div>
 
+    <script src="./i18n.js"></script>
     <script src="./app.js"></script>
   </body>
 </html>
